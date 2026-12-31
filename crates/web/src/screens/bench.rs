@@ -164,7 +164,7 @@ pub fn Stage(
             </Show>
             // A press often answers with a word or two. Its line is always there, so that nothing moves.
             <Show when=move || card_only && trial.card.with(Option::is_some)>
-                <p class="quiet answer" role="status">{move || {
+                <p class="quiet desk-note" role="status">{move || {
                     trial.report.get().and_then(|r| r.output).and_then(|o| o.toast.or(o.whisper)).map(|text| view! { <Rich text/> })
                 }}</p>
             </Show>

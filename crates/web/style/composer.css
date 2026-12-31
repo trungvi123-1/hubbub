@@ -74,15 +74,15 @@
 .waiting-line small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); }
 .waiting-line.bad :is(small, .icon) { color: var(--color-error); }
 @media (hover: hover) { .waiting-line:hover { background: var(--color-paper-2); } }
-.waiting { display: grid; gap: var(--space-xs); }
-.waiting li { display: grid; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-2xs) var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-sheet); }
-.waiting li.bad { border-color: var(--color-error); }
-.waiting li > form { padding: var(--space-2xs) var(--space-2xs) 0 0; }
-.waiting header { display: flex; align-items: center; gap: var(--space-3xs); }
-.waiting header time { flex: 1; font-size: var(--text-sm); font-weight: 600; color: var(--color-accent); }
-.waiting header small { color: var(--color-muted); }
-.waiting .problem { color: var(--color-error); font-size: var(--text-sm); }
+.later-list { display: grid; gap: var(--space-xs); }
+.later-list li { display: grid; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-2xs) var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-sheet); }
+.later-list li.bad { border-color: var(--color-error); }
+.later-list li > form { padding: var(--space-2xs) var(--space-2xs) 0 0; }
+.later-list header { display: flex; align-items: center; gap: var(--space-3xs); }
+.later-list header time { flex: 1; font-size: var(--text-sm); font-weight: 600; color: var(--color-accent); }
+.later-list header small { color: var(--color-muted); }
+.later-list .problem { color: var(--color-error); font-size: var(--text-sm); }
 .waiting-text { max-height: 12rem; overflow-y: auto; padding-right: var(--space-xs); }
-.waiting .quiet { display: flex; align-items: center; gap: var(--space-2xs); overflow-wrap: anywhere; }
-.waiting .quiet .icon { width: 1rem; height: 1rem; flex: none; }
+.later-list .quiet { display: flex; align-items: center; gap: var(--space-2xs); overflow-wrap: anywhere; }
+.later-list .quiet .icon { width: 1rem; height: 1rem; flex: none; }
 @media (max-width: 40rem) { .send-later { display: none; } .send-group:has(.send-later) .send { border-radius: var(--radius-control); } }

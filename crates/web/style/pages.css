@@ -99,7 +99,7 @@ th { font-weight: 550; color: var(--color-muted); }
 .dialog.widget:has(.widget-desk) { width: min(58rem, calc(100% - 2 * var(--space-md))); }
 .widget-desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--space-lg); }
 .widget-desk .tryout-stage { min-height: 12rem; align-content: start; }
-.answer { min-height: 1lh; text-align: center; }
+.desk-note { min-height: 1lh; text-align: center; }
 .dialog.widget footer { position: sticky; bottom: 0; z-index: var(--z-raised); justify-content: flex-end; margin: 0 calc(-1 * var(--space-lg)) calc(-1 * var(--space-lg)); padding: var(--space-sm) var(--space-lg); border-top: 1px solid var(--color-rule); background: var(--color-paper); }
 .dialog.widget footer .btn:first-child { margin-right: auto; }
 .dialog.widget footer .field-error { width: 100%; }

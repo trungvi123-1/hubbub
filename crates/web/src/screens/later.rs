@@ -94,7 +94,7 @@ pub fn WaitingList(room: Room, open: RwSignal<bool>) -> impl IntoView {
     view! {
         <Dialog title=if own { t!("Reminders") } else { t!("Scheduled messages") } on_close=move |()| open.set(false)>
             <Show when=move || some.get() fallback=|| view! { <p class="quiet">{t!("Nothing is waiting any more.")}</p> }>
-                <ul class="waiting">
+                <ul class="later-list">
                     <For each=move || room.later.get() key=|l| (l.id, l.at, l.failed, l.body.clone()) let:later>
                         <Waiting room later/>
                     </For>

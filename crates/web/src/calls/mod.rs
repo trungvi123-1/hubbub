@@ -241,7 +241,7 @@ impl Talk {
                 self.app.toast(t!("No microphone was found, so nobody can hear you").into(), true, None);
             }
             Err(refused) => {
-                self.app.toast(refused.why().into(), true, None);
+                self.app.toast(no_sound(refused).into(), true, None);
                 return self.close();
             }
         }
@@ -458,7 +458,7 @@ impl Talk {
         match media(&microphone()).await {
             Ok(stream) if self.is_current() => self.set_mic(stream),
             Ok(stream) => silence(&stream),
-            Err(refused) => self.app.toast(refused.why().into(), true, None),
+            Err(refused) => self.app.toast(no_sound(refused).into(), true, None),
         }
     }
 
@@ -491,6 +491,7 @@ impl Talk {
                     Refused::NotAllowed => {
                         t!("Hubbub may not use the camera. You can allow it next to the address of this page")
                     }
+                    Refused::Broken => t!("The camera did not start. Maybe another app is using it"),
                     other => other.why(),
                 };
                 return self.app.toast(why.into(), true, None);
@@ -641,6 +642,14 @@ impl Talk {
         if self.is_current() {
             self.app.talk.set(None);
         }
+    }
+}
+
+/// Why there is no sound from here.
+fn no_sound(refused: Refused) -> &'static str {
+    match refused {
+        Refused::Broken => t!("The microphone did not start. Maybe another app is using it"),
+        other => other.why(),
     }
 }
 

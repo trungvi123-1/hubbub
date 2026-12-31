@@ -9,6 +9,8 @@
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--color-field-3); color: var(--color-field-ink); outline: none;
 }
+/* Notices stay clear of the buttons at the bottom */
+body:has(.call) .toasts { bottom: calc(7rem + env(safe-area-inset-bottom)); }
 .call-head { display: flex; align-items: center; gap: var(--space-xs); min-height: var(--bar); padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--space-md); }
 .call-head .icon-btn { color: var(--color-field-ink); }
 @media (hover: hover) { .call-head .icon-btn:hover { background: var(--color-field-2); } }

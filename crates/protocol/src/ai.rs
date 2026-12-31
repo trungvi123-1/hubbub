@@ -40,7 +40,7 @@ pub struct AiPreset {
     pub base_url: Option<&'static str>,
     /// Where to get an API key.
     pub key_page: &'static str,
-    /// The suggested model. When empty, people pick from the list the service returns.
+    /// The suggested model. When empty, [`first_choice`] finds one in the list the service returns.
     pub model: &'static str,
 }
 
@@ -76,6 +76,14 @@ pub const PRESETS: &[AiPreset] = &[
         model: "",
     },
     AiPreset {
+        id: "deepseek",
+        name: "DeepSeek",
+        provider: AiProvider::OpenAiCompatible,
+        base_url: Some("https://api.deepseek.com"),
+        key_page: "https://platform.deepseek.com/api_keys",
+        model: "",
+    },
+    AiPreset {
         id: "groq",
         name: "Groq",
         provider: AiProvider::OpenAiCompatible,
@@ -100,6 +108,62 @@ pub const PRESETS: &[AiPreset] = &[
         model: "",
     },
 ];
+
+/// The model that a new connection starts with, so that connecting takes a single press. People can pick another one
+/// afterwards. Services also list models that cannot chat, and the biggest ones cost the most: this takes the newest of the
+/// quick ones.
+pub fn first_choice(models: &[AiModel]) -> Option<&AiModel> {
+    const NO_CHAT: &[&str] = &[
+        "embed",
+        "whisper",
+        "tts",
+        "transcri",
+        "audio",
+        "speech",
+        "realtime",
+        "live",
+        "image",
+        "dall-e",
+        "veo",
+        "sora",
+        "moderation",
+        "guard",
+        "rerank",
+        "search",
+        "codex",
+        "babbage",
+        "davinci",
+        "robotics",
+        "computer",
+        "bge",
+    ];
+    const QUICK: &[&str] = &["flash", "mini", "haiku", "instant", "small"];
+    const ODD: &[&str] = &["preview", "exp", "beta", "lite", "nano", "latest", "free"];
+
+    let words = |id: &str| -> Vec<String> {
+        id.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_owned).collect()
+    };
+    let score = |model: &AiModel| {
+        let id = model.id.to_lowercase();
+        let words = words(&id);
+        let has = |list: &[&str]| list.iter().any(|w| words.iter().any(|x| x == w));
+        // Dates such as 2026-05-01 or 0914 are no version numbers.
+        let version: Vec<u32> = id
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|n| (1..=2).contains(&n.len()))
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        let dated = id.split(|c: char| !c.is_ascii_digit()).any(|n| n.len() > 3);
+        (
+            !NO_CHAT.iter().any(|w| id.contains(w)),
+            has(QUICK),
+            !has(ODD) && !dated,
+            version,
+            std::cmp::Reverse(id.len()),
+        )
+    };
+    models.iter().max_by_key(|model| score(model))
+}
 
 /// A connected AI. The API key never comes back to the app, only its last few characters.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -337,4 +401,56 @@ pub enum AiStep {
     Failed {
         message: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn first(ids: &[&str]) -> String {
+        let models: Vec<AiModel> =
+            ids.iter().map(|id| AiModel { id: (*id).into(), name: String::new() }).collect();
+        first_choice(&models).map(|m| m.id.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_connection_starts_with_a_quick_new_model() {
+        assert_eq!(first(&["deepseek-flash", "deepseek-pro"]), "deepseek-flash");
+        assert_eq!(
+            first(&[
+                "babbage-002",
+                "gpt-4o-mini",
+                "gpt-5",
+                "gpt-5-mini",
+                "gpt-5.4-mini",
+                "gpt-5.4-mini-2026-03-05"
+            ]),
+            "gpt-5.4-mini"
+        );
+        assert_eq!(
+            first(&[
+                "models/gemini-2.5-flash",
+                "models/gemini-3.5-flash",
+                "models/gemini-3.5-flash-lite",
+                "models/gemini-4-pro"
+            ]),
+            "models/gemini-3.5-flash"
+        );
+        assert_eq!(
+            first(&["gemini-3-flash-preview", "gemini-2.5-flash"]),
+            "gemini-2.5-flash",
+            "nothing that is not finished"
+        );
+    }
+
+    #[test]
+    fn a_connection_never_starts_with_a_model_that_cannot_chat() {
+        assert_eq!(
+            first(&["gpt-5-mini-tts", "gpt-image-2-mini", "text-embedding-3-small", "whisper-1", "gpt-5"]),
+            "gpt-5"
+        );
+        assert_eq!(first(&["bge-small-en-v1.5", "qwen3-8b-instruct"]), "qwen3-8b-instruct");
+        assert_eq!(first(&["only-this-one"]), "only-this-one");
+        assert_eq!(first(&[]), "", "the person is asked for a name");
+    }
 }

@@ -3,8 +3,8 @@
 use hubbub_protocol::{
     Uuid,
     ai::{
-        AiConnection, AiModel, AiPrefs, AiPreset, AiProvider, AiUsage, PRESETS, ProbeAi, SaveAiConnection,
-        TONGUES, UpdateAiConnection,
+        AiConnection, AiModel, AiPrefs, AiProvider, AiUsage, PRESETS, ProbeAi, SaveAiConnection, TONGUES,
+        UpdateAiConnection, first_choice,
     },
     file::FileKind,
     lang::{self, Lang},
@@ -191,89 +191,88 @@ fn Ai() -> impl IntoView {
     }
 }
 
-/// Connecting an AI: pick a service, paste a key, check whether it works, pick a model.
+/// Connecting an AI: pick a service, paste a key, press once. The connection starts with a sensible model, and another one
+/// can be picked at any time.
 #[component]
 fn AddAi(on_done: impl Fn(Vec<AiConnection>) + Copy + Send + Sync + 'static) -> impl IntoView {
+    let app = use_app();
     let preset = RwSignal::new(PRESETS[0]);
     let address = RwSignal::new(String::new());
     let secret = RwSignal::new(String::new());
-    let models = RwSignal::new(None::<Vec<AiModel>>);
+    // Some servers do not say which models they have. Then people have to know the name of one.
+    let nameless = RwSignal::new(false);
     let model = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(None::<String>);
 
+    let start_over = move || {
+        nameless.set(false);
+        problem.set(None);
+    };
     let choose = move |id: String| {
         if let Some(found) = PRESETS.iter().find(|p| p.id == id) {
             preset.set(*found);
-            models.set(None);
-            problem.set(None);
+            start_over();
         }
     };
     let is_custom = move || preset.get().id == "custom";
-    let base_url = move |p: AiPreset| match p.id {
-        "custom" => Some(address.get_untracked().trim().to_owned()),
-        _ => p.base_url.map(str::to_owned),
-    };
-    let probe = move |event: web_sys::SubmitEvent| {
+    let connect = move |event: web_sys::SubmitEvent| {
         event.prevent_default();
         let p = preset.get_untracked();
-        let request = ProbeAi {
-            provider: p.provider,
-            base_url: base_url(p),
-            api_key: secret.get_untracked().trim().to_owned(),
+        let base_url = match p.id {
+            "custom" => Some(address.get_untracked().trim().to_owned()),
+            _ => p.base_url.map(str::to_owned),
         };
+        let api_key = secret.get_untracked().trim().to_owned();
+        let named =
+            if nameless.get_untracked() { model.get_untracked().trim().to_owned() } else { p.model.to_owned() };
         busy.set(true);
         problem.set(None);
         spawn_local(async move {
-            let found = api::post::<Vec<AiModel>>("/ai/probe", &request).await;
-            busy.set(false);
-            match found {
-                Ok(found) => {
-                    let wanted = found.iter().find(|m| m.id == p.model).or(found.first()).map(|m| m.id.clone());
-                    model.set(wanted.unwrap_or_else(|| p.model.to_owned()));
-                    models.set(Some(found));
+            let connected = async {
+                let probe = ProbeAi { provider: p.provider, base_url: base_url.clone(), api_key: api_key.clone() };
+                let found = api::post::<Vec<AiModel>>("/ai/probe", &probe).await?;
+                let first = found.iter().find(|m| m.id == p.model).or_else(|| first_choice(&found));
+                let model = first.map_or(named, |m| m.id.clone());
+                if model.is_empty() {
+                    return Ok(None);
                 }
-                Err(error) => problem.set(Some(error.message)),
-            }
-        });
-    };
-    let save = move |_| {
-        let p = preset.get_untracked();
-        let request = SaveAiConnection {
-            provider: p.provider,
-            label: p.title().to_owned(),
-            base_url: base_url(p),
-            api_key: secret.get_untracked().trim().to_owned(),
-            model: model.get_untracked(),
-        };
-        busy.set(true);
-        spawn_local(async move {
-            let saved = api::post("/ai/connections", &request).await;
+                let label = p.title().to_owned();
+                let request = SaveAiConnection { provider: p.provider, label, base_url, api_key, model };
+                api::post::<Vec<AiConnection>>("/ai/connections", &request).await.map(Some)
+            };
+            let connected = connected.await;
             busy.set(false);
-            match saved {
-                Ok(list) => {
+            match connected {
+                Ok(Some(list)) => {
                     // The key is on the server now, encrypted. Do not keep it in the page.
                     secret.set(String::new());
+                    app.say(t!("Your AI is ready. Write /ai in any chat to ask it something"));
                     on_done(list);
                 }
+                Ok(None) => nameless.set(true),
                 Err(error) => problem.set(Some(error.message)),
             }
         });
     };
+    let incomplete = move || {
+        (secret.with(|s| s.trim().is_empty()) && !is_custom())
+            || (nameless.get() && model.with(|m| m.trim().is_empty()))
+    };
     view! {
-        <form class="form add-ai" autocomplete="off" on:submit=probe>
+        <form class="form add-ai" autocomplete="off" on:submit=connect>
             <Segments label=t!("AI service") chosen=Signal::derive(move || preset.get().id.to_owned()) on_pick=choose
                 options=PRESETS.iter().map(|p| (p.id, p.title())).collect()/>
             <Show when=is_custom>
                 <label class="field">{t!("Server address")}
                     <input class="input" type="url" placeholder="https://ai.example.com/v1" prop:value=address
-                        on:input=move |e| { models.set(None); address.set(event_target_value(&e)) }/>
+                        on:input=move |e| { start_over(); address.set(event_target_value(&e)) }/>
                     <small>{t!("Anything that speaks chat/completions: Ollama, vLLM, LM Studio…")}</small>
                 </label>
             </Show>
             <label class="field">{t!("API key")}
                 <input class="input" type="password" name="ai-key" autocomplete="off" spellcheck="false" prop:value=secret
-                    on:input=move |e| { models.set(None); secret.set(event_target_value(&e)) }/>
+                    on:input=move |e| { start_over(); secret.set(event_target_value(&e)) }/>
                 <small>
                     {t!("Encrypted before it is saved, and never shown again.")}
                     " "
@@ -285,31 +284,18 @@ fn AddAi(on_done: impl Fn(Vec<AiConnection>) + Copy + Send + Sync + 'static) -> 
                     }}
                 </small>
             </label>
-            {move || models.get().map(|list| view! {
+            <Show when=move || nameless.get()>
                 <label class="field">{t!("Model")}
-                    {if list.is_empty() {
-                        view! {
-                            <input class="input" placeholder=t!("Name of the model") prop:value=model
-                                on:input=move |e| model.set(event_target_value(&e))/>
-                        }.into_any()
-                    } else {
-                        view! { <ModelSelect list model/> }.into_any()
-                    }}
+                    <input class="input" placeholder=t!("Name of the model") prop:value=model
+                        on:input=move |e| model.set(event_target_value(&e))/>
+                    <small>{t!("This server does not say which models it has. Write the name of one.")}</small>
                 </label>
-            })}
+            </Show>
             <p class="field-error" role="alert">{problem}</p>
             <footer class="actions">
-                <Show when=move || models.with(Option::is_some)
-                    fallback=move || view! {
-                        <button type="submit" class="btn primary"
-                            disabled=move || busy.get() || (secret.with(|s| s.trim().is_empty()) && !is_custom())>
-                            {move || if busy.get() { t!("Checking…") } else { t!("Check the key") }}
-                        </button>
-                    }>
-                    <button type="button" class="btn primary" on:click=save
-                        disabled=move || busy.get() || model.with(|m| m.trim().is_empty())>{t!("Connect this AI")}</button>
-                    <span class="tone-good">{t!("The key works")}</span>
-                </Show>
+                <button type="submit" class="btn primary" disabled=move || busy.get() || incomplete()>
+                    {move || if busy.get() { t!("Checking…") } else { t!("Connect this AI") }}
+                </button>
             </footer>
         </form>
     }

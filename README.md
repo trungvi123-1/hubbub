@@ -24,10 +24,12 @@ Hubbub is as quick and calm as a messenger, and has the threads, channels and co
 | Feature | What you get |
 | --- | --- |
 | **Chat** | Direct messages, groups and channels with threads, reactions, mentions, pins, edits, forwarding and voice messages |
+| **Spaces** | A big group with a channel for every topic, under headings that you drag into order. Private channels for a few |
 | **Search and inbox** | Filters such as `from:@ann has:photo after:2026-12-01`, and one place for everything that mentions you |
 | **Your own AI** | Claude, OpenAI, Gemini, DeepSeek, Groq, OpenRouter, Ollama and anything else that speaks `chat/completions` |
 | **Widgets** | Say what you need in the chat, and your AI builds it on the spot, live for everybody |
 | **Plugins** | Commands, buttons and cards that run in a WebAssembly sandbox. Seven are included |
+| **Bots** | They answer in your groups by themselves: with words you wrote down, with your AI, or at a time you picked. No code needed |
 | **Calls** | Voice, video and screen sharing for up to eight devices, straight from device to device |
 | **Secret chats** | End-to-end encrypted between two devices, with messages that can vanish |
 | **Files** | Up to 2 GB each. An upload goes on where it stopped when the connection breaks |
@@ -49,6 +51,12 @@ Hubbub is as quick and calm as a messenger, and has the threads, channels and co
 </tr>
 </table>
 
+### A space for everything about one group
+
+![A space with its channels on the left. In one of them, a bot answers when somebody asks for the homework](docs/images/space.png)
+
+Start with a template for friends, a class or a team, or turn a group you already have into a space: everybody stays in, and nothing that was written gets lost. Whoever joins a space is in all of its open channels at once.
+
 ### Features that people add themselves
 
 <img src="docs/images/widget.png" width="320" align="right" alt="A wheel with everybody's names, made in the chat, asks before it sends the result">
@@ -57,7 +65,9 @@ Hubbub is as quick and calm as a messenger, and has the threads, channels and co
 
 **A plugin** adds a command to all your chats. Fill in a form, describe it to your AI, or write it yourself in [Rhai](https://rhai.rs) or Rust. It only gets the permissions you gave it.
 
-Read more in the guides to [widgets](docs/widgets.md) and [plugins](docs/plugins.md).
+**A bot** is in a group like a person. Write down that “homework” is answered with page 42, let it welcome whoever joins, or have it say good morning at seven. It can bring plugins along, so that nobody has to install them, and programmers can put a program of their own behind it.
+
+Read more in the guides to [widgets](docs/widgets.md), [plugins](docs/plugins.md) and [bots](docs/bots.md).
 
 ### An AI for each person
 
@@ -164,6 +174,7 @@ Bug reports, ideas and pull requests are welcome. Please run `cargo xtask test` 
 | [Architecture](docs/architecture.md) | How the parts work together, and why they are built that way |
 | [Widgets](docs/widgets.md) | Making small tools inside a chat |
 | [Plugins](docs/plugins.md) | Writing commands and cards, with everything a plugin may ask for |
+| [Bots](docs/bots.md) | Making one without code, and the interface for programs |
 | [Security](SECURITY.md) | What Hubbub protects and how, and where to report a problem |
 
 ## Good to know

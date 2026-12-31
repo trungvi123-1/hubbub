@@ -25,6 +25,12 @@ Things that only matter now (typing, online, an AI answer growing word by word) 
 
 Sending works offline. Messages wait in the browser with an id of their own, and the server recognizes that id, so trying again never posts twice.
 
+## Spaces
+
+A space is a chat in which nobody writes. Its channels are ordinary groups and channels that point to it, so threads, search, calls and everything else work in them without knowing about spaces.
+
+Everybody in a space has a row in `chat_members` for each of its open channels. That is more rows than looking the space up each time, but it means that there is only one way to ask who may read a chat, and only one place that knows how far somebody has read. When people come and go, [`spaces.rs`](../crates/server/src/spaces.rs) changes all of these rows in one transaction, and it always locks the space before its channels, so that two people who join at the same moment do not wait for each other for ever.
+
 ## Several servers
 
 A server keeps nothing that another one needs. Connections, presence and running AI answers are announced through PostgreSQL, so any number of servers can run side by side without Redis or a message queue. See [`bus.rs`](../crates/server/src/bus.rs).
@@ -77,6 +83,16 @@ A plugin is a function: *event and state in, card and state out*. It keeps nothi
 - When two people press at the same moment, both runs start from the same state. The slower one is repeated with the new state, so no vote gets lost.
 - `ai`, `history` and `fetch` only work when the owner is the one pressing. Otherwise anyone could spend the owner's money by clicking a card.
 
+## Bots
+
+A bot is a row in `users` that nobody can sign in to. So it has a name, a picture and a place in chats like everybody else, and nearly all of the code does not have to know that bots exist.
+
+A new message puts a line into the inbox of every bot in the chat, in the same transaction, and all servers are told. Whichever of them takes the line off (`for update skip locked`) does the work, so no answer comes twice, and what a server could not get to any more waits for the next one. Then [`work.rs`](../crates/server/src/bots/work.rs) goes through what the bot can do and stops at the first thing that fits: an answer its owner wrote down, a plugin it carries, its AI. Bots do not hear each other, or they would never stop talking.
+
+Fixed times are kept as a time on the clock and a time zone. PostgreSQL works out when that is next, so a bot that says good morning at seven still does so after the clocks have changed.
+
+A program behind a bot uses the same API as the app, with a key instead of a cookie. [`program.rs`](../crates/server/src/bots/program.rs) has the short list of what it may call. See [bots.md](bots.md).
+
 ## Widgets
 
 There are two kinds, and both are made right in a chat, without anything to install.
@@ -93,6 +109,8 @@ Everything else is a small web page that someone's AI wrote. The server never ru
 ## The web app
 
 [Leptos](https://leptos.dev) with fine-grained signals: a new message creates one element, it does not compare the whole list. [`state/`](../crates/web/src/state) keeps the chats and applies events; [`screens/`](../crates/web/src/screens) draws them; [`ui/`](../crates/web/src/ui) has the parts they share. Styles are plain CSS with every color and distance in [`tokens.css`](../crates/web/style/tokens.css). `cargo xtask web` compiles, shrinks and compresses it all, gives the files names that change with their content, and the server carries them inside its own executable.
+
+An app that stays open for days gets older than its server. When a connection starts, the server says which version it hands out. A page that is another one offers to reload, and does so by itself once nobody looks at it and nothing would be cut off.
 
 ## Texts in several languages
 

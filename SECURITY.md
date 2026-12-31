@@ -14,9 +14,11 @@ Please do not describe the problem in a public issue. Use **Report a vulnerabili
 
 **Messages and files.** The server checks membership on every single request, including live events, search, files and quotes. Messages are drawn as elements and never as HTML. Uploaded files are served as downloads, or as pictures after the server has decoded them itself.
 
-**AI.** An AI sees a chat only when someone in it asks, only with that person's key, and never when the chat's admins have switched it off. Text from chats is marked as quoted material in the prompt. An answer can still be wrong or be talked into something, so nothing an AI writes has consequences by itself: it becomes a message, a draft or a plugin that a person then installs.
+**AI.** An AI sees a chat only when someone in it asks, only with that person's key (or, when they ask a bot, with the key of whoever made it), and never when the chat's admins have switched it off. Text from chats is marked as quoted material in the prompt. An answer can still be wrong or be talked into something, so nothing an AI writes has consequences by itself: it becomes a message, a draft or a plugin that a person then installs.
 
 **Plugins.** Plugins run in WebAssembly with limits on time and memory. They have no files, no clock and no network of their own. Reading messages, using the AI, saving data and reaching a certain website are separate permissions, checked on the server at every call. A plugin only uses its owner's permissions when the owner is the one who pressed the button. Updates that want more permissions wait until you agree.
+
+**Bots.** Nobody can sign in to a bot. A program speaks for it with a key of which the database only has the hash, and it can only read and write in the chats where the bot is: no new chats, no looking for people, no settings. Where the admins do not let AI and plugins read along, a bot gets what is meant for it (its commands, mentions and replies to it) and nothing else, and its program cannot fetch the rest. Everywhere else, assume that whoever made a bot can read what is said in the chats it is in, just like a person you add. Webhooks are signed, and their addresses go through the check described under *Your network*. When a bot thinks, it does so with the API key of its owner, who sets how many answers it gives a day.
 
 **Widgets.** A widget is a page that someone in the chat made, usually with their AI, and it runs in the browser of everyone who looks at it. It gets a frame that counts as another site (`sandbox` without `allow-same-origin`), under rules that forbid every connection: no cookies, no storage, no requests, no pictures or scripts from anywhere. All it can do is send requests to the app around it. The app shows what a widget wants in words, asks before it reads or changes anything, and does it with the rights of the person who agreed. Deleting, editing, changing the chat and opening a page are asked about every time, and nothing is said in anyone’s name unless they have just pressed something in that widget. Where the admins do not let AI and plugins read along, widgets cannot either. People can read the code of every widget. Two things need no question: a widget knows the name of whoever looks at it, and it keeps data that everyone in the chat can see, so it can show who has looked. And like any message, it can try to talk someone into something.
 
@@ -26,7 +28,7 @@ Please do not describe the problem in a public issue. Use **Report a vulnerabili
 
 **Notifications.** What a notification says is sealed for the one device it is meant for (RFC 8291). The services of the browser makers that deliver it see when and to which device, but not what. Secret chats only say that there is something new.
 
-**Your network.** Addresses that people enter themselves, for AI servers and plugins, can only lead to public addresses unless `HUBBUB_ALLOW_PRIVATE_NETWORK` is on. The check sits in name resolution, so redirects and changing domains do not get around it.
+**Your network.** Addresses that people enter themselves, for AI servers, plugins and the webhooks of bots, can only lead to public addresses unless `HUBBUB_ALLOW_PRIVATE_NETWORK` is on. The check sits in name resolution, so redirects and changing domains do not get around it.
 
 ## What it does not protect
 

@@ -24,12 +24,14 @@ Hubbub nhanh và gọn như một ứng dụng nhắn tin, lại có nhánh tr�
 | Tính năng | Bạn có gì |
 | --- | --- |
 | **Trò chuyện** | Tin nhắn riêng, nhóm và kênh, có nhánh trả lời, cảm xúc, nhắc tên, ghim, sửa, chuyển tiếp và tin nhắn thoại |
+| **Không gian** | Nhóm lớn, mỗi chủ đề một kênh, xếp theo mục bằng cách kéo thả. Có kênh riêng cho vài người |
 | **Tìm kiếm** | Bộ lọc như `tu:@lan co:anh sau:2026-12-01`, và một nơi gom mọi lời nhắc tới bạn |
 | **AI của riêng bạn** | Claude, OpenAI, Gemini, DeepSeek, Groq, OpenRouter, Ollama và mọi dịch vụ dùng chuẩn `chat/completions` |
 | **Widget** | Cần gì cứ tả ngay trong chat, AI của bạn dựng tại chỗ, cả nhóm dùng chung |
 | **Plugin** | Lệnh, nút bấm và thẻ tương tác chạy trong hộp cát WebAssembly. Có sẵn bảy cái |
+| **Bot** | Tự trả lời trong nhóm: theo câu bạn viết sẵn, bằng AI của bạn, hoặc đúng giờ bạn hẹn. Không cần biết code |
 | **Gọi điện** | Thoại, video và chia sẻ màn hình cho tối đa tám thiết bị, đi thẳng từ máy này sang máy kia |
-| **Chat bí mật** | Mã hoá đầu cuối giữa hai thiết bị, tin nhắn có thể tự biến mất |
+| **Chat bí mật** | Mã hóa đầu cuối giữa hai thiết bị, tin nhắn có thể tự biến mất |
 | **Tệp** | Tới 2 GB mỗi tệp, rớt mạng thì có mạng lại là tải tiếp |
 | **Hẹn giờ** | Tin nhắn gửi vào lúc bạn chọn, và lời nhắc cho chính mình |
 | **Trên mọi thiết bị** | Cài ngay từ trình duyệt trên điện thoại và máy tính, đóng rồi vẫn đổ chuông |
@@ -49,6 +51,12 @@ Hubbub nhanh và gọn như một ứng dụng nhắn tin, lại có nhánh tr�
 </tr>
 </table>
 
+### Mọi chuyện của một nhóm nằm trong một không gian
+
+![Một không gian với các kênh bên trái. Trong một kênh, bot trả lời khi có người hỏi bài tập](docs/images/space.png)
+
+Bắt đầu từ mẫu cho bạn bè, lớp học hay đội nhóm, hoặc chuyển một nhóm đang có thành không gian: mọi người vẫn ở đó và không mất tin nào. Ai vào không gian là vào luôn mọi kênh mở.
+
 ### Tính năng do người dùng tự thêm
 
 <img src="docs/images/widget.png" width="320" align="right" alt="Vòng quay có tên cả nhóm, làm ngay trong nhóm chat, hỏi trước khi gửi kết quả">
@@ -57,7 +65,9 @@ Hubbub nhanh và gọn như một ứng dụng nhắn tin, lại có nhánh tr�
 
 **Plugin** thêm một lệnh vào mọi cuộc trò chuyện của bạn. Điền vào mẫu, tả cho AI làm, hoặc tự viết bằng [Rhai](https://rhai.rs) hay Rust. Plugin chỉ có những quyền bạn đã cho.
 
-Đọc thêm trong hướng dẫn về [widget](docs/widgets.md) và [plugin](docs/plugins.md) (tiếng Anh).
+**Bot** ở trong nhóm như một người. Ghi sẵn “bài tập” thì trả lời trang 42, cho nó chào người mới vào, hoặc để nó chúc cả nhóm buổi sáng lúc bảy giờ. Bot mang theo plugin được nên không ai phải cài, còn lập trình viên có thể đặt chương trình của mình phía sau.
+
+Đọc thêm trong hướng dẫn về [widget](docs/widgets.md), [plugin](docs/plugins.md) và [bot](docs/bots.md) (tiếng Anh).
 
 ### Mỗi người một AI
 
@@ -76,7 +86,7 @@ Hubbub nhanh và gọn như một ứng dụng nhắn tin, lại có nhánh tr�
 <td width="50%"><img src="docs/images/studio.png" alt="Xưởng plugin với các mẫu như phiếu bầu, danh sách việc, câu đố"></td>
 </tr>
 <tr>
-<td>Tiếng và hình đi thẳng từ máy này sang máy kia và được mã hoá. Khi hai người gọi nhau, bốn hình nhỏ mà cả hai cùng thấy giúp chắc chắn không ai nghe lén.</td>
+<td>Tiếng và hình đi thẳng từ máy này sang máy kia và được mã hóa. Khi hai người gọi nhau, bốn hình nhỏ mà cả hai cùng thấy giúp chắc chắn không ai nghe lén.</td>
 <td>Trong xưởng plugin, bạn chọn mẫu mình cần rồi điền vào chỗ trống. Làm xong dùng được ở mọi cuộc trò chuyện, và có thể chia sẻ cho cả máy chủ.</td>
 </tr>
 </table>
@@ -108,7 +118,7 @@ Mọi thứ đặt bằng biến môi trường. Dưới đây là những biế
 | `DATABASE_URL` | Docker Compose tự đặt | PostgreSQL 15 trở lên |
 | `HUBBUB_SIGNUP_OPEN` | `true` | Người lạ có tự tạo tài khoản được không |
 | `HUBBUB_TRUST_PROXY` | `false` | Bật khi Hubbub nằm sau một reverse proxy |
-| `HUBBUB_MASTER_KEY` | tự tạo ở lần chạy đầu | Mã hoá API key của mọi người. Nhớ sao lưu |
+| `HUBBUB_MASTER_KEY` | tự tạo ở lần chạy đầu | Mã hóa API key của mọi người. Nhớ sao lưu |
 | `HUBBUB_S3_BUCKET`, … | không có | Để tệp trên Amazon S3, Cloudflare R2, Backblaze B2, MinIO… |
 | `HUBBUB_TURN`, … | không có | Trạm trung chuyển cuộc gọi khi mạng chặn đường đi thẳng |
 
@@ -166,6 +176,7 @@ Tài liệu chi tiết viết bằng tiếng Anh.
 | [Kiến trúc](docs/architecture.md) | Các phần ghép với nhau thế nào và vì sao |
 | [Widget](docs/widgets.md) | Làm công cụ nhỏ ngay trong cuộc trò chuyện |
 | [Plugin](docs/plugins.md) | Viết lệnh và thẻ, cùng mọi quyền mà plugin có thể xin |
+| [Bot](docs/bots.md) | Tạo bot không cần code, và giao diện cho chương trình |
 | [Bảo mật](SECURITY.md) | Hubbub bảo vệ gì, bằng cách nào, và báo lỗi bảo mật ở đâu |
 
 ## Cần biết

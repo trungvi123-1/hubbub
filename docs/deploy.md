@@ -98,6 +98,10 @@ Start as many as you like behind a load balancer. They only have to share the da
 
 Two things matter: the database (`pg_dump`) and the files (the bucket or `HUBBUB_DATA_DIR`). Take the database first. Files that are not in it yet are cleaned up by themselves.
 
+## Updating
+
+Back up the database, then start the new version. It changes the tables by itself, and it does not matter how old the last one was. Apps that are open somewhere notice within a minute and reload when nobody is using them.
+
 ## Strangers
 
 - `HUBBUB_SIGNUP_OPEN=false` closes sign-up once everybody is in.

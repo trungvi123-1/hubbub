@@ -89,10 +89,15 @@ impl Look {
         dom::recall("look").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
 
+    /// Keeps it for the next visit.
     pub fn save(&self) {
         if let Ok(text) = serde_json::to_string(self) {
             dom::remember("look", &text);
         }
+    }
+
+    /// Puts it on the page.
+    pub fn show(&self) {
         let Some(root) = document().document_element() else { return };
         for (name, value) in [("color", &self.color), ("layout", &self.layout), ("backdrop", &self.backdrop)] {
             let _ = root.set_attribute(&format!("data-{name}"), value);

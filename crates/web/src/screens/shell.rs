@@ -22,6 +22,7 @@ use super::{
 };
 use crate::{
     dom,
+    prefs::Look,
     route::{Route, Side},
     state::{App, Overlay, Room, Session, use_app},
     ui::{Buzz, Empty, Icon, Toasts, person::PersonCard},
@@ -35,7 +36,15 @@ pub fn Shell() -> impl IntoView {
     if let Some(boot) = dom::element("boot") {
         boot.remove();
     }
-    Effect::new(move |_| app.look.with(|look| look.save()));
+    Effect::new(move |before: Option<Look>| {
+        let look = app.look.get();
+        look.show();
+        // This also runs when the system turns dark. Another tab may have saved a newer look since.
+        if before.is_some_and(|before| before != look) {
+            look.save();
+        }
+        look
+    });
     let _ = window_event_listener(leptos::ev::beforeunload, |event| {
         // The browser asks whether they really want to leave.
         if upload::is_busy() {

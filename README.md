@@ -1,90 +1,177 @@
-<p align="center"><img src="crates/web/static/icon.svg" width="96" alt=""></p>
+<div align="center">
 
-<h1 align="center">Hubbub</h1>
+<img src="crates/web/static/icon.svg" width="88" alt="">
 
-<p align="center">A chat app in Rust for people who bring their own AI.<br><a href="README.vi.md">Tiếng Việt</a></p>
+# Hubbub
 
-Hubbub is an open-source chat server and web app. It has the speed and calm of a messenger like Telegram and the threads, channels and commands of a team chat like Slack. What makes it different: every person connects an AI of their own with their own API key, and anyone can add features with plugins, even without knowing how to program.
+**The chat app where everyone brings their own AI.**<br>
+Messenger and team chat in one, self-hosted, written in Rust from end to end.
 
-![A group chat with a private AI answer beside it](docs/images/chat.png)
+[![CI](https://github.com/trungvi123-1/hubbub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trungvi123-1/hubbub/actions/workflows/ci.yml)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-7b2a2a)](LICENSE)
+[![Rust 1.101](https://img.shields.io/badge/rust-1.101-7b2a2a?logo=rust)](rust-toolchain.toml)
 
-<img src="docs/images/widget.png" width="560" alt="A wheel made right in the chat asks before it sends the result">
+[Features](#features) · [Quick start](#quick-start) · [Configuration](#configuration) · [How it works](#how-it-works) · [Development](#development) · [Documentation](#documentation) · [Tiếng Việt](README.vi.md)
 
-![The plugin studio with a plugin being tried out](docs/images/studio.png)
+</div>
 
-The pictures show made-up people, and the answer on the right comes from the pretend AI that Hubbub is tested with.
+![A group chat, with a private answer from the reader's own AI beside it](docs/images/chat.png)
 
-## What it does
+Hubbub is as quick and calm as a messenger, and has the threads, channels and commands of a team chat. Two things set it apart. Every person connects an AI of their own with their own API key, so nobody pays for anybody else. And anyone can add features to a chat, even without knowing how to program.
 
-**Chat.** Direct messages, groups and channels. Threads, replies, reactions, mentions, pins, edits, forwarding, drafts, voice messages, read receipts, typing and online status. Write now and let it go out later, or leave yourself a reminder. Files up to 2 GB, which pick up where they stopped when the connection breaks. Search with filters such as `from:@ann has:photo after:2026-12-01`. One inbox for everything that mentions you. All devices stay in sync, and a device that was offline catches up without gaps. Sign in with a username and password, or [with Google](docs/deploy.md#signing-in-with-google).
+## Features
 
-**Calls.** Voice and video for up to eight devices, with screen sharing, and you can go on chatting meanwhile. Sound and pictures go straight from device to device. In a call between two people, four little pictures prove that nobody listens in.
+| Feature | What you get |
+| --- | --- |
+| **Chat** | Direct messages, groups and channels with threads, reactions, mentions, pins, edits, forwarding and voice messages |
+| **Search and inbox** | Filters such as `from:@ann has:photo after:2026-12-01`, and one place for everything that mentions you |
+| **Your own AI** | Claude, OpenAI, Gemini, DeepSeek, Groq, OpenRouter, Ollama and anything else that speaks `chat/completions` |
+| **Widgets** | Say what you need in the chat, and your AI builds it on the spot, live for everybody |
+| **Plugins** | Commands, buttons and cards that run in a WebAssembly sandbox. Seven are included |
+| **Calls** | Voice, video and screen sharing for up to eight devices, straight from device to device |
+| **Secret chats** | End-to-end encrypted between two devices, with messages that can vanish |
+| **Files** | Up to 2 GB each. An upload goes on where it stopped when the connection breaks |
+| **Later** | Messages that go out at a time you choose, and reminders for yourself |
+| **On every device** | Installs from the browser on phones and computers, and rings while it is closed |
+| **Sign-in** | Username and password, or [Google](docs/deploy.md#signing-in-with-google) |
+| **Your look** | English and Vietnamese, eight colors, light and dark |
 
-**Secret chats.** End-to-end encrypted between two devices, with messages and files that can vanish after they were read. The server passes on what it cannot open and then forgets it.
+<table>
+<tr>
+<td width="33%"><img src="docs/images/phone-list.png" alt="The list of chats on a phone"></td>
+<td width="33%"><img src="docs/images/phone-chat.png" alt="A chat with a voice message"></td>
+<td width="33%"><img src="docs/images/phone-secret.png" alt="A secret chat in dark blue"></td>
+</tr>
+<tr>
+<td align="center">All your chats</td>
+<td align="center">Voice messages</td>
+<td align="center">Secret chats</td>
+</tr>
+</table>
 
-**On every device.** Install Hubbub from the browser and it works like any other app on phones and computers. It rings and shows new messages even while it is closed.
+### Features that people add themselves
 
-**Your own AI.** Connect Claude, OpenAI, Gemini, Groq, OpenRouter or any server that speaks the same language, such as Ollama. Every person uses their own key, so nobody pays for anybody else.
+<img src="docs/images/widget.png" width="320" align="right" alt="A wheel with everybody's names, made in the chat, asks before it sends the result">
 
-- `/ai question` answers in the chat for everyone, `/catchup` tells only you what you missed, `/suggest` drafts a reply.
+**A widget** lives in one message. Write `/widget a wheel with all our names that picks who pays`, watch it take shape, change it by asking, and send it once you like it. It can read messages, reply, react, pin or ask your AI, and it asks you before it does any of that. Without an AI there are votes, sign-up lists, checklists, countdowns and more to fill in.
+
+**A plugin** adds a command to all your chats. Fill in a form, describe it to your AI, or write it yourself in [Rhai](https://rhai.rs) or Rust. It only gets the permissions you gave it.
+
+Read more in the guides to [widgets](docs/widgets.md) and [plugins](docs/plugins.md).
+
+### An AI for each person
+
+- `/ai question` answers in the chat for everyone, `/catchup` tells only you what you missed, and `/suggest` drafts a reply.
 - Ask about a chat in private, at its side. Answers point to the messages they come from.
-- Fix, shorten, soften or translate what you are about to send. Translate what others wrote.
-- Admins decide per chat whether AI, plugins and widgets may read along.
+- Fix, shorten, soften or translate what you are about to send, and translate what others wrote.
+- Admins decide for each chat whether AI, plugins and widgets may read along.
 
-**Widgets.** Say what you need right in a chat, `/widget a wheel with all our names that picks who pays`, and your own AI builds it on the spot. You see it take shape, change it by asking, and send it once you like it. Everyone in the chat uses the same live widget and nobody installs anything. A widget can work with the chat too: read messages, reply, react, pin, send pictures, ask your AI. It asks you before it does any of that. Without an AI there are votes, sign-up lists, checklists, orders, countdowns, scoreboards and quizzes to fill in, and any message can become one: “Pizza, sushi or tacos?” turns into a vote with three answers.
+<br clear="right">
 
-**Plugins.** A plugin is one small file that adds commands, buttons and interactive cards. Seven come with Hubbub: polls, to-do lists, bill splitting, dice, five in a row, event sign-ups and quick translation. For your own, open the plugin studio and fill in a form, describe what you want and let your AI build it, or write it yourself in [Rhai](https://rhai.rs) or Rust. Every plugin runs in a WebAssembly sandbox with only the permissions you gave it.
+### Calls and the plugin studio
 
-**Files in the cloud.** Photos and files go to any S3-compatible storage: Amazon S3, Cloudflare R2, Backblaze B2, MinIO. Without one they stay on the server's disk.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/call.png" alt="A call between four people, one of them speaking"></td>
+<td width="50%"><img src="docs/images/studio.png" alt="The plugin studio with things to pick, such as a vote, a checklist or a quiz"></td>
+</tr>
+<tr>
+<td>Sound and pictures go from device to device and are encrypted. When two people talk, four little pictures that both of them see prove that nobody listens in.</td>
+<td>In the plugin studio you pick what you need and fill in the blanks. What comes out works in all your chats, and you can offer it to everyone on your server.</td>
+</tr>
+</table>
 
-**Your language, your look.** English and Vietnamese so far, eight colors, light and dark, bubbles or compact rows.
+*The people in the pictures are made up. The answer in the first one comes from a pretend AI.*
 
-## Try it
+## Quick start
 
-You need [Docker](https://docs.docker.com/get-docker/).
+You need [Docker](https://docs.docker.com/get-docker/). The first build compiles everything, so give it a while.
 
 ```sh
-cp .env.example .env       # then set POSTGRES_PASSWORD in it
+git clone https://github.com/trungvi123-1/hubbub.git
+cd hubbub
+cp .env.example .env          # then set POSTGRES_PASSWORD in it
 docker compose up --build
 ```
 
-Open <http://localhost:8080> and create an account. Then connect an AI under **Settings › Your AI**.
+Open <http://localhost:8080> and create an account. To use AI, connect one under **Settings › Your AI**.
 
-[docs/deploy.md](docs/deploy.md) explains how to put it on a server with HTTPS, cloud storage, calls across networks and backups.
+To let others in, put Hubbub behind HTTPS: browsers only allow the microphone, the camera, notifications and secret chats there. [docs/deploy.md](docs/deploy.md) shows how, together with cloud storage, calls between networks, sign-in with Google and backups.
 
-## Work on it
+## Configuration
 
-You need [Rust](https://rustup.rs). The right version installs itself, and the first start downloads a PostgreSQL of its own for development.
+Everything is set with environment variables. These are the ones that most servers need; [`.env.example`](.env.example) explains all of them.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `HUBBUB_PUBLIC_URL` | `http://localhost:8080` | The address people type into their browser |
+| `DATABASE_URL` | set by Docker Compose | PostgreSQL 15 or newer |
+| `HUBBUB_SIGNUP_OPEN` | `true` | Whether strangers can create accounts |
+| `HUBBUB_TRUST_PROXY` | `false` | Set it behind a reverse proxy |
+| `HUBBUB_MASTER_KEY` | made at the first start | Encrypts people's API keys. Back it up |
+| `HUBBUB_S3_BUCKET`, … | none | Keeps files in Amazon S3, Cloudflare R2, Backblaze B2, MinIO and the like |
+| `HUBBUB_TURN`, … | none | A relay for calls between networks that block the direct way |
+
+## How it works
+
+```mermaid
+flowchart LR
+    app["Web app<br>Leptos, WebAssembly"] -- "HTTP" --> server["hubbub-server<br>axum"]
+    server -- "WebSocket" --> app
+    server --- db[("PostgreSQL")]
+    server --- files[("Disk or S3")]
+    server --- ai["Each person's AI"]
+    server --- box["Plugin sandbox<br>wasmi"]
+    app <-. "calls, WebRTC" .-> other["Other devices"]
+```
+
+- **One executable** holds the server, the web app and the plugin sandbox. Next to it you need PostgreSQL and nothing else.
+- **No gaps.** Every chat numbers its events, and they are saved together with the message. A device that was offline asks for the numbers it is missing.
+- **Several servers** can run side by side without Redis or a message queue, because PostgreSQL carries the events between them.
+- **Large groups.** In a load test on one ordinary PC, a group had 100,000 members with 1,000 devices connected. [The numbers and the conditions](docs/architecture.md#large-groups) are in the documentation.
+
+[docs/architecture.md](docs/architecture.md) explains the decisions that are hard to guess from the code.
+
+## Development
+
+You need [Rust](https://rustup.rs). The right version installs itself, and the first start downloads a PostgreSQL just for development.
 
 ```sh
-cargo xtask dev            # everything on http://localhost:8080
-cargo xtask test           # all tests, with a database just for them
-cargo xtask web            # packs the web app into dist/ for a release build
+cargo xtask dev               # everything on http://localhost:8080
+cargo xtask test              # all tests, with a database of their own
+cargo run -p hubbub-mock-llm  # a pretend AI, so that trying things out costs nothing
 ```
 
 | Folder | What is in it |
 | --- | --- |
-| [`crates/protocol`](crates/protocol) | Everything the server and the app have to agree on: messages, events, limits, texts |
+| [`crates/protocol`](crates/protocol) | What the server and the app have to agree on: messages, events, limits, texts |
 | [`crates/server`](crates/server) | The server: axum, PostgreSQL, realtime, storage, AI, plugins |
 | [`crates/web`](crates/web) | The app: Leptos compiled to WebAssembly, plain CSS |
 | [`crates/script-runner`](crates/script-runner) | Runs Rhai plugins inside the sandbox |
 | [`crates/plugin-sdk`](crates/plugin-sdk) | For plugins in Rust, with a game as an [example](examples/plugin-rust) |
-| [`crates/mock-llm`](crates/mock-llm) | A pretend AI, so trying things out costs nothing: `cargo run -p hubbub-mock-llm` |
-| [`plugins`](plugins) | The seven plugins that come with Hubbub |
+| [`plugins`](plugins) | The plugins that come with Hubbub |
 | [`locales`](locales) | Translations |
 
-[docs/architecture.md](docs/architecture.md) explains how the parts work together and why they are built that way. [docs/widgets.md](docs/widgets.md) is the guide to widgets, [docs/plugins.md](docs/plugins.md) the one to plugins.
+Bug reports, ideas and pull requests are welcome. Please run `cargo xtask test` before you send one.
 
-## Add a language
+**To add a language,** copy `locales/vi.json`, translate the right-hand side and add the language to `Lang` in `crates/protocol/src/lang.rs`. The compiler points out what else is needed, and a test finds texts that are missing.
 
-Copy `locales/vi.json`, name it after the language, and translate the right-hand side. Then add the language to `Lang` in `crates/protocol/src/lang.rs`; the compiler points out what else is needed, and a test finds texts that are missing or have lost a placeholder.
+## Documentation
 
-## Not there yet
+| Guide | What is in it |
+| --- | --- |
+| [Deployment](docs/deploy.md) | HTTPS, Google, cloud storage, calls, notifications, backups |
+| [Architecture](docs/architecture.md) | How the parts work together, and why they are built that way |
+| [Widgets](docs/widgets.md) | Making small tools inside a chat |
+| [Plugins](docs/plugins.md) | Writing commands and cards, with everything a plugin may ask for |
+| [Security](SECURITY.md) | What Hubbub protects and how, and where to report a problem |
 
-Apps in the app stores, secret chats with more than two devices, calls with more than eight, stickers, and polls or widgets in secret chats.
+## Good to know
+
+Hubbub is young, and nobody from outside has reviewed its security yet. Secret chats use [vodozemac](https://github.com/matrix-org/vodozemac), the audited library of the Matrix project, but the code around it is Hubbub's own.
+
+Not there yet: apps in the app stores, secret chats with more than two devices, calls with more than eight, and stickers.
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE). Run it, change it, host it for others. Whoever offers a changed version over the network shares the changes.
-
-To report a security problem, see [SECURITY.md](SECURITY.md).
+[AGPL-3.0-or-later](LICENSE). Run it, change it, host it for others. Whoever offers a changed version over a network shares the changes.

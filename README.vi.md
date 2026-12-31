@@ -1,72 +1,178 @@
-<p align="center"><img src="crates/web/static/icon.svg" width="96" alt=""></p>
+<div align="center">
 
-<h1 align="center">Hubbub</h1>
+<img src="crates/web/static/icon.svg" width="88" alt="">
 
-<p align="center">Ứng dụng trò chuyện viết bằng Rust, nơi mỗi người mang theo AI của mình.<br><a href="README.md">English</a></p>
+# Hubbub
 
-Hubbub là máy chủ và ứng dụng web mã nguồn mở. Nó nhanh và gọn như Telegram, có nhánh trả lời, kênh và lệnh như Slack. Điểm khác biệt: mỗi người tự gắn AI của mình bằng API key riêng, và ai cũng thêm được tính năng bằng plugin, kể cả khi không biết lập trình.
+**Ứng dụng trò chuyện nơi mỗi người mang theo AI của mình.**<br>
+Nhắn tin cá nhân và làm việc nhóm trong một, tự đặt trên máy chủ của bạn, viết hoàn toàn bằng Rust.
 
-![Một nhóm chat với câu trả lời riêng của AI ở bên cạnh](docs/images/chat.png)
+[![CI](https://github.com/trungvi123-1/hubbub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trungvi123-1/hubbub/actions/workflows/ci.yml)
+[![Giấy phép: AGPL-3.0-or-later](https://img.shields.io/badge/gi%E1%BA%A5y_ph%C3%A9p-AGPL--3.0--or--later-7b2a2a)](LICENSE)
+[![Rust 1.101](https://img.shields.io/badge/rust-1.101-7b2a2a?logo=rust)](rust-toolchain.toml)
 
-<img src="docs/images/widget.png" width="560" alt="Vòng quay làm ngay trong nhóm chat, hỏi trước khi gửi kết quả">
+[Tính năng](#tính-năng) · [Chạy thử](#chạy-thử) · [Cấu hình](#cấu-hình) · [Cách hoạt động](#cách-hoạt-động) · [Phát triển](#phát-triển) · [Tài liệu](#tài-liệu) · [English](README.md)
 
-![Xưởng plugin với một plugin đang chạy thử](docs/images/studio.png)
+</div>
 
-Người trong ảnh là hư cấu, câu trả lời bên phải đến từ AI giả dùng để kiểm thử.
+![Một nhóm chat, bên cạnh là câu trả lời riêng từ AI của người đang đọc](docs/images/chat.png)
 
-## Làm được gì
+Hubbub nhanh và gọn như một ứng dụng nhắn tin, lại có nhánh trả lời, kênh và lệnh như một công cụ làm việc nhóm. Có hai điểm khác biệt. Mỗi người gắn AI của riêng mình bằng API key của mình, nên không ai phải trả tiền thay ai. Và ai cũng thêm được tính năng vào cuộc trò chuyện, kể cả khi không biết lập trình.
 
-**Trò chuyện.** Tin nhắn riêng, nhóm và kênh. Nhánh trả lời, trích dẫn, thả cảm xúc, nhắc tên, ghim, sửa, chuyển tiếp, tin nháp theo từng cuộc trò chuyện, tin nhắn thoại, dấu đã xem, đang gõ và trạng thái trực tuyến. Viết bây giờ rồi hẹn giờ gửi, hoặc để lại lời nhắc cho chính mình. Tệp tới 2 GB, rớt mạng giữa chừng thì có mạng lại là tải tiếp. Tìm kiếm có bộ lọc như `tu:@lan co:anh sau:2026-12-01`. Một nơi gom mọi lời nhắc tới bạn. Các thiết bị luôn khớp nhau, máy mất mạng khi vào lại sẽ bù đủ tin. Đăng nhập bằng tên và mật khẩu, hoặc [bằng Google](docs/deploy.md#signing-in-with-google).
+## Tính năng
 
-**Gọi điện.** Gọi thoại và gọi video tối đa tám thiết bị, chia sẻ màn hình, vừa gọi vừa nhắn tin. Tiếng và hình đi thẳng từ máy này sang máy kia. Khi hai người gọi nhau, bốn hình nhỏ giúp chắc chắn không ai nghe lén.
+| Tính năng | Bạn có gì |
+| --- | --- |
+| **Trò chuyện** | Tin nhắn riêng, nhóm và kênh, có nhánh trả lời, cảm xúc, nhắc tên, ghim, sửa, chuyển tiếp và tin nhắn thoại |
+| **Tìm kiếm** | Bộ lọc như `tu:@lan co:anh sau:2026-12-01`, và một nơi gom mọi lời nhắc tới bạn |
+| **AI của riêng bạn** | Claude, OpenAI, Gemini, DeepSeek, Groq, OpenRouter, Ollama và mọi dịch vụ dùng chuẩn `chat/completions` |
+| **Widget** | Cần gì cứ tả ngay trong chat, AI của bạn dựng tại chỗ, cả nhóm dùng chung |
+| **Plugin** | Lệnh, nút bấm và thẻ tương tác chạy trong hộp cát WebAssembly. Có sẵn bảy cái |
+| **Gọi điện** | Thoại, video và chia sẻ màn hình cho tối đa tám thiết bị, đi thẳng từ máy này sang máy kia |
+| **Chat bí mật** | Mã hoá đầu cuối giữa hai thiết bị, tin nhắn có thể tự biến mất |
+| **Tệp** | Tới 2 GB mỗi tệp, rớt mạng thì có mạng lại là tải tiếp |
+| **Hẹn giờ** | Tin nhắn gửi vào lúc bạn chọn, và lời nhắc cho chính mình |
+| **Trên mọi thiết bị** | Cài ngay từ trình duyệt trên điện thoại và máy tính, đóng rồi vẫn đổ chuông |
+| **Đăng nhập** | Tên và mật khẩu, hoặc [Google](docs/deploy.md#signing-in-with-google) |
+| **Giao diện** | Tiếng Anh và tiếng Việt, tám màu, sáng và tối |
 
-**Chat bí mật.** Mã hoá đầu cuối giữa hai thiết bị, tin nhắn và tệp có thể tự biến mất sau khi đọc. Máy chủ chỉ chuyển giúp thứ mà nó không mở được, xong là quên.
+<table>
+<tr>
+<td width="33%"><img src="docs/images/phone-list.png" alt="Danh sách cuộc trò chuyện trên điện thoại"></td>
+<td width="33%"><img src="docs/images/phone-chat.png" alt="Cuộc trò chuyện có tin nhắn thoại"></td>
+<td width="33%"><img src="docs/images/phone-secret.png" alt="Chat bí mật màu xanh đậm"></td>
+</tr>
+<tr>
+<td align="center">Danh sách trò chuyện</td>
+<td align="center">Tin nhắn thoại</td>
+<td align="center">Chat bí mật</td>
+</tr>
+</table>
 
-**Trên mọi thiết bị.** Cài Hubbub ngay từ trình duyệt là dùng như một ứng dụng bình thường trên điện thoại và máy tính. Đóng ứng dụng rồi vẫn đổ chuông và báo tin mới.
+### Tính năng do người dùng tự thêm
 
-**AI của riêng bạn.** Gắn Claude, OpenAI, Gemini, Groq, OpenRouter hoặc máy chủ nào nói cùng ngôn ngữ đó, chẳng hạn Ollama. Ai dùng key của người nấy, không ai phải trả tiền thay ai.
+<img src="docs/images/widget.png" width="320" align="right" alt="Vòng quay có tên cả nhóm, làm ngay trong nhóm chat, hỏi trước khi gửi kết quả">
+
+**Widget** nằm trong một tin nhắn. Gõ `/widget vòng quay có tên cả nhóm để chọn người trả tiền`, xem nó hiện dần ra, nhờ sửa bằng lời, ưng rồi mới gửi. Widget đọc được tin nhắn, trả lời, thả cảm xúc, ghim hoặc hỏi AI, và phải xin phép bạn trước. Chưa gắn AI thì có sẵn phiếu bầu, danh sách đăng ký, danh sách việc, đếm ngược và nhiều mẫu khác để điền vào.
+
+**Plugin** thêm một lệnh vào mọi cuộc trò chuyện của bạn. Điền vào mẫu, tả cho AI làm, hoặc tự viết bằng [Rhai](https://rhai.rs) hay Rust. Plugin chỉ có những quyền bạn đã cho.
+
+Đọc thêm trong hướng dẫn về [widget](docs/widgets.md) và [plugin](docs/plugins.md) (tiếng Anh).
+
+### Mỗi người một AI
 
 - `/ai câu hỏi` trả lời cho cả nhóm, `/catchup` kể riêng cho bạn những gì đã lỡ, `/suggest` soạn sẵn câu trả lời.
 - Hỏi riêng AI về cuộc trò chuyện ở khung bên cạnh. Câu trả lời dẫn tới đúng tin nhắn gốc.
-- Sửa lỗi, rút gọn, làm mềm hoặc dịch tin sắp gửi. Dịch tin của người khác.
-- Quản trị viên quyết định AI, plugin và widget có được đọc cuộc trò chuyện hay không.
+- Sửa lỗi, rút gọn, làm mềm hoặc dịch tin sắp gửi, và dịch tin của người khác.
+- Quản trị viên quyết định AI, plugin và widget có được đọc từng cuộc trò chuyện hay không.
 
-**Widget.** Cần gì cứ tả ngay trong chat, chẳng hạn `/widget vòng quay có tên cả nhóm để chọn người trả tiền`, AI của bạn sẽ dựng nó tại chỗ. Bạn thấy widget hiện dần ra, nhờ sửa bằng lời, ưng rồi mới gửi. Cả nhóm dùng chung một widget và thấy thay đổi ngay, không ai phải cài gì. Widget làm việc được với cả tin nhắn: đọc, trả lời, thả cảm xúc, ghim, gửi hình, hỏi AI, và phải xin phép bạn trước. Chưa gắn AI thì có sẵn phiếu bầu, danh sách đăng ký, danh sách việc, gom món, đếm ngược, bảng điểm, đố vui để điền vào. Tin nhắn nào cũng biến thành widget được: “Phở, bún hay cơm tấm?” thành phiếu bầu có ba lựa chọn.
+<br clear="right">
 
-**Plugin.** Mỗi plugin là một tệp nhỏ, thêm lệnh, nút bấm và thẻ tương tác. Có sẵn bảy cái: bình chọn, danh sách việc, chia tiền, xúc xắc, cờ ca-rô, điểm danh sự kiện và dịch nhanh. Muốn có cái của mình thì mở xưởng plugin rồi điền vào mẫu có sẵn, tả điều bạn muốn cho AI làm, hoặc tự viết bằng [Rhai](https://rhai.rs) hay Rust. Plugin chạy trong hộp cát WebAssembly và chỉ có những quyền bạn đã cho.
+### Gọi điện và xưởng plugin
 
-**Tệp trên đám mây.** Ảnh và tệp lưu ở bất kỳ kho nào tương thích S3: Amazon S3, Cloudflare R2, Backblaze B2, MinIO. Không có kho thì tệp nằm trên ổ đĩa của máy chủ.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/call.png" alt="Cuộc gọi bốn người, một người đang nói"></td>
+<td width="50%"><img src="docs/images/studio.png" alt="Xưởng plugin với các mẫu như phiếu bầu, danh sách việc, câu đố"></td>
+</tr>
+<tr>
+<td>Tiếng và hình đi thẳng từ máy này sang máy kia và được mã hoá. Khi hai người gọi nhau, bốn hình nhỏ mà cả hai cùng thấy giúp chắc chắn không ai nghe lén.</td>
+<td>Trong xưởng plugin, bạn chọn mẫu mình cần rồi điền vào chỗ trống. Làm xong dùng được ở mọi cuộc trò chuyện, và có thể chia sẻ cho cả máy chủ.</td>
+</tr>
+</table>
 
-**Ngôn ngữ và giao diện.** Hiện có tiếng Anh và tiếng Việt, tám màu, sáng và tối, bong bóng hoặc dòng gọn.
+*Người trong ảnh là hư cấu. Câu trả lời ở ảnh đầu đến từ một AI giả.*
 
 ## Chạy thử
 
-Bạn cần [Docker](https://docs.docker.com/get-docker/).
+Bạn cần [Docker](https://docs.docker.com/get-docker/). Lần đầu phải biên dịch mọi thứ nên hơi lâu.
 
 ```sh
-cp .env.example .env       # rồi đặt POSTGRES_PASSWORD trong đó
+git clone https://github.com/trungvi123-1/hubbub.git
+cd hubbub
+cp .env.example .env          # rồi đặt POSTGRES_PASSWORD trong đó
 docker compose up --build
 ```
 
-Mở <http://localhost:8080> và tạo tài khoản. Sau đó gắn AI ở **Settings › Your AI**. Đổi sang tiếng Việt ở **Settings › Language**.
+Mở <http://localhost:8080> và tạo tài khoản. Muốn dùng AI thì gắn ở **Cài đặt › AI của bạn**. Đổi ngôn ngữ ở **Settings › Language**.
 
-[docs/deploy.md](docs/deploy.md) hướng dẫn đưa lên máy chủ thật với HTTPS, lưu trữ đám mây, gọi điện giữa các mạng khác nhau và sao lưu.
+Muốn người khác vào được thì đặt Hubbub sau HTTPS, vì trình duyệt chỉ cho dùng micro, camera, thông báo và chat bí mật khi có HTTPS. [docs/deploy.md](docs/deploy.md) hướng dẫn cách làm, cùng với lưu trữ đám mây, gọi điện giữa các mạng khác nhau, đăng nhập bằng Google và sao lưu.
+
+## Cấu hình
+
+Mọi thứ đặt bằng biến môi trường. Dưới đây là những biến hay dùng, [`.env.example`](.env.example) giải thích đầy đủ.
+
+| Biến | Mặc định | Để làm gì |
+| --- | --- | --- |
+| `HUBBUB_PUBLIC_URL` | `http://localhost:8080` | Địa chỉ mọi người gõ vào trình duyệt |
+| `DATABASE_URL` | Docker Compose tự đặt | PostgreSQL 15 trở lên |
+| `HUBBUB_SIGNUP_OPEN` | `true` | Người lạ có tự tạo tài khoản được không |
+| `HUBBUB_TRUST_PROXY` | `false` | Bật khi Hubbub nằm sau một reverse proxy |
+| `HUBBUB_MASTER_KEY` | tự tạo ở lần chạy đầu | Mã hoá API key của mọi người. Nhớ sao lưu |
+| `HUBBUB_S3_BUCKET`, … | không có | Để tệp trên Amazon S3, Cloudflare R2, Backblaze B2, MinIO… |
+| `HUBBUB_TURN`, … | không có | Trạm trung chuyển cuộc gọi khi mạng chặn đường đi thẳng |
+
+## Cách hoạt động
+
+```mermaid
+flowchart LR
+    app["Ứng dụng web<br>Leptos, WebAssembly"] -- "HTTP" --> server["hubbub-server<br>axum"]
+    server -- "WebSocket" --> app
+    server --- db[("PostgreSQL")]
+    server --- files[("Ổ đĩa hoặc S3")]
+    server --- ai["AI của từng người"]
+    server --- box["Hộp cát plugin<br>wasmi"]
+    app <-. "gọi điện, WebRTC" .-> other["Các thiết bị khác"]
+```
+
+- **Một tệp chạy duy nhất** chứa máy chủ, ứng dụng web và hộp cát plugin. Ngoài nó chỉ cần PostgreSQL.
+- **Không sót tin.** Mỗi cuộc trò chuyện đánh số các sự kiện, lưu cùng lúc với tin nhắn. Máy vừa mất mạng chỉ việc hỏi những số còn thiếu.
+- **Nhiều máy chủ** chạy song song được mà không cần Redis hay hàng đợi, vì PostgreSQL chuyển sự kiện giữa chúng.
+- **Nhóm đông.** Khi thử tải trên một máy tính bình thường, một nhóm có 100.000 thành viên với 1.000 thiết bị kết nối cùng lúc. [Số liệu và điều kiện thử](docs/architecture.md#large-groups) có trong tài liệu.
+
+[docs/architecture.md](docs/architecture.md) giải thích những quyết định khó đoán ra từ mã.
 
 ## Phát triển
 
-Bạn cần [Rust](https://rustup.rs). Đúng phiên bản sẽ tự cài, và lần chạy đầu tiên tải một bản PostgreSQL riêng để phát triển. Muốn thử AI mà không tốn tiền thì chạy thêm `cargo run -p hubbub-mock-llm`, một AI giả.
+Bạn cần [Rust](https://rustup.rs). Đúng phiên bản sẽ tự cài, và lần chạy đầu tiên tải một bản PostgreSQL riêng để phát triển.
 
 ```sh
-cargo xtask dev            # mọi thứ ở http://localhost:8080
-cargo xtask test           # toàn bộ kiểm thử, với cơ sở dữ liệu riêng
-cargo xtask web            # đóng gói ứng dụng web vào dist/ cho bản phát hành
+cargo xtask dev               # mọi thứ ở http://localhost:8080
+cargo xtask test              # toàn bộ kiểm thử, với cơ sở dữ liệu riêng
+cargo run -p hubbub-mock-llm  # một AI giả, để thử mà không tốn tiền
 ```
 
-[docs/architecture.md](docs/architecture.md) giải thích các phần ghép với nhau thế nào và vì sao. [docs/widgets.md](docs/widgets.md) là hướng dẫn làm widget, [docs/plugins.md](docs/plugins.md) là hướng dẫn viết plugin.
+| Thư mục | Bên trong có gì |
+| --- | --- |
+| [`crates/protocol`](crates/protocol) | Những gì máy chủ và ứng dụng phải thống nhất: tin nhắn, sự kiện, giới hạn, câu chữ |
+| [`crates/server`](crates/server) | Máy chủ: axum, PostgreSQL, thời gian thực, lưu trữ, AI, plugin |
+| [`crates/web`](crates/web) | Ứng dụng: Leptos biên dịch sang WebAssembly, CSS thuần |
+| [`crates/script-runner`](crates/script-runner) | Chạy plugin Rhai bên trong hộp cát |
+| [`crates/plugin-sdk`](crates/plugin-sdk) | Để viết plugin bằng Rust, kèm một trò chơi làm [ví dụ](examples/plugin-rust) |
+| [`plugins`](plugins) | Các plugin có sẵn |
+| [`locales`](locales) | Bản dịch |
 
-## Chưa có
+Báo lỗi, góp ý và gửi pull request đều được hoan nghênh. Trước khi gửi, bạn chạy `cargo xtask test` giúp nhé.
 
-Ứng dụng trên các chợ ứng dụng, chat bí mật cho nhiều hơn hai thiết bị, cuộc gọi nhiều hơn tám thiết bị, nhãn dán, và bình chọn hay widget trong chat bí mật.
+**Muốn thêm một ngôn ngữ,** chép `locales/vi.json`, dịch vế bên phải rồi thêm ngôn ngữ đó vào `Lang` trong `crates/protocol/src/lang.rs`. Trình biên dịch sẽ chỉ ra chỗ còn thiếu, và một bài kiểm thử tìm những câu chưa dịch.
+
+## Tài liệu
+
+Tài liệu chi tiết viết bằng tiếng Anh.
+
+| Hướng dẫn | Nội dung |
+| --- | --- |
+| [Triển khai](docs/deploy.md) | HTTPS, Google, lưu trữ đám mây, gọi điện, thông báo, sao lưu |
+| [Kiến trúc](docs/architecture.md) | Các phần ghép với nhau thế nào và vì sao |
+| [Widget](docs/widgets.md) | Làm công cụ nhỏ ngay trong cuộc trò chuyện |
+| [Plugin](docs/plugins.md) | Viết lệnh và thẻ, cùng mọi quyền mà plugin có thể xin |
+| [Bảo mật](SECURITY.md) | Hubbub bảo vệ gì, bằng cách nào, và báo lỗi bảo mật ở đâu |
+
+## Cần biết
+
+Hubbub còn non trẻ và chưa có ai bên ngoài đánh giá bảo mật. Chat bí mật dùng [vodozemac](https://github.com/matrix-org/vodozemac), thư viện đã được kiểm định của dự án Matrix, nhưng phần mã xung quanh là của riêng Hubbub.
+
+Chưa có: ứng dụng trên các chợ ứng dụng, chat bí mật cho nhiều hơn hai thiết bị, cuộc gọi nhiều hơn tám thiết bị, và nhãn dán.
 
 ## Giấy phép
 

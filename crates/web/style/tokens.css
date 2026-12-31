@@ -27,15 +27,26 @@
   --color-field-ink: oklch(97% calc(0.01 * var(--c)) var(--h));
   --color-field-ink-2: oklch(82% calc(0.045 * var(--c)) var(--h));
 
-  /* Paper and ink */
-  --color-paper: oklch(98.8% 0.003 var(--h));
-  --color-paper-2: oklch(95.6% calc(0.004 + 0.004 * var(--c)) var(--h));
-  --color-paper-3: oklch(92.4% calc(0.005 + 0.006 * var(--c)) var(--h));
+  /* Paper and ink. Areas are told apart by their shade, never by a line around them. */
+  --sheet-1: oklch(98.8% 0.003 var(--h));
+  --sheet-2: oklch(95.6% calc(0.004 + 0.004 * var(--c)) var(--h));
+  --sheet-3: oklch(92.4% calc(0.005 + 0.006 * var(--c)) var(--h));
+  --sheet-4: oklch(89% calc(0.006 + 0.008 * var(--c)) var(--h));
+  --color-paper: var(--sheet-1);
+  --color-paper-2: var(--sheet-2);
+  --color-paper-3: var(--sheet-3);
+  --color-paper-4: var(--sheet-4);
+  --color-raised: oklch(99.7% 0.002 var(--h));
   --color-ink: oklch(23% calc(0.008 + 0.014 * var(--c)) var(--h));
   --color-ink-2: oklch(41% calc(0.008 + 0.012 * var(--c)) var(--h));
   --color-muted: oklch(52% calc(0.008 + 0.01 * var(--c)) var(--h));
   --color-rule: oklch(89.5% calc(0.005 + 0.006 * var(--c)) var(--h));
   --color-edge: oklch(64% calc(0.006 + 0.012 * var(--c)) var(--h));
+  /* For things to press and to fill in. See-through, so they stand out from any sheet. */
+  --color-fill: color-mix(in oklab, var(--color-ink) 7%, transparent);
+  --color-fill-2: color-mix(in oklab, var(--color-ink) 12%, transparent);
+  /* Only drawn for people who ask their device for more contrast. */
+  --color-outline: transparent;
 
   /* My own sheets */
   --color-mine: oklch(92.4% calc(0.036 * var(--c)) var(--h));
@@ -52,6 +63,7 @@
   --color-signal: oklch(82% 0.145 var(--signal-h));
   --color-signal-ink: oklch(26% 0.05 60);
   --color-leaf: oklch(62% 0.16 142);
+  --color-on-leaf: oklch(18% 0.03 142);
 
   --color-error: oklch(50% 0.2 18);
   --color-error-soft: oklch(95% 0.03 18);
@@ -69,8 +81,7 @@
   --color-stop-ink: oklch(98% 0.01 25);
 
   /* Google asks for exactly these around its mark, and in it */
-  --google-paper: #ffffff;
-  --google-edge: #747775;
+  --google-paper: #f2f2f2;
   --google-ink: #1f1f1f;
   --google-red: #ea4335;
   --google-blue: #4285f4;
@@ -110,9 +121,10 @@
   --radius-control: 10px;
   --radius-small: 6px;
   --radius-pill: 999px;
-  --shadow-float: 0 1px 2px var(--color-shade), 0 8px 18px -6px var(--color-shade);
+  --shadow-float: 0 2px 6px -1px var(--color-shade), 0 14px 34px -8px var(--color-shade);
 
-  --rail: 21rem;
+  --strip: 4.25rem;
+  --rail: 20rem;
   --side: 24rem;
   --bar: 3.75rem;
   --measure: 50rem;
@@ -132,14 +144,18 @@
   --color-field-3: oklch(17% calc(0.032 * var(--c)) var(--h));
   --color-field-ink: oklch(94% calc(0.01 * var(--c)) var(--h));
   --color-field-ink-2: oklch(76% calc(0.03 * var(--c)) var(--h));
-  --color-paper: oklch(16% calc(0.006 + 0.004 * var(--c)) var(--h));
-  --color-paper-2: oklch(21.5% calc(0.007 + 0.005 * var(--c)) var(--h));
-  --color-paper-3: oklch(27% calc(0.008 + 0.006 * var(--c)) var(--h));
+  --sheet-1: oklch(16% calc(0.006 + 0.004 * var(--c)) var(--h));
+  --sheet-2: oklch(21.5% calc(0.007 + 0.005 * var(--c)) var(--h));
+  --sheet-3: oklch(27% calc(0.008 + 0.006 * var(--c)) var(--h));
+  --sheet-4: oklch(32% calc(0.009 + 0.007 * var(--c)) var(--h));
+  --color-raised: oklch(25% calc(0.008 + 0.005 * var(--c)) var(--h));
   --color-ink: oklch(93% 0.008 var(--h));
   --color-ink-2: oklch(79% 0.012 var(--h));
   --color-muted: oklch(68% 0.014 var(--h));
   --color-rule: oklch(29% calc(0.008 + 0.006 * var(--c)) var(--h));
   --color-edge: oklch(54% calc(0.01 + 0.01 * var(--c)) var(--h));
+  --color-fill: color-mix(in oklab, var(--color-ink) 9%, transparent);
+  --color-fill-2: color-mix(in oklab, var(--color-ink) 15%, transparent);
   --color-mine: oklch(30.5% calc(0.06 * var(--c)) var(--h));
   --color-mine-2: oklch(36% calc(0.07 * var(--c)) var(--h));
   --color-accent: oklch(78% calc(0.1 * var(--c)) var(--h));
@@ -156,9 +172,6 @@
   --color-veil: oklch(8% 0.01 var(--h) / 0.6);
   --color-shade: oklch(6% 0.01 var(--h) / 0.5);
   --color-grid: oklch(80% calc(0.04 * var(--c)) var(--h) / 0.07);
-  --google-paper: #131314;
-  --google-edge: #8e918f;
-  --google-ink: #e3e3e3;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode]) {
@@ -168,14 +181,18 @@
     --color-field-3: oklch(17% calc(0.032 * var(--c)) var(--h));
     --color-field-ink: oklch(94% calc(0.01 * var(--c)) var(--h));
     --color-field-ink-2: oklch(76% calc(0.03 * var(--c)) var(--h));
-    --color-paper: oklch(16% calc(0.006 + 0.004 * var(--c)) var(--h));
-    --color-paper-2: oklch(21.5% calc(0.007 + 0.005 * var(--c)) var(--h));
-    --color-paper-3: oklch(27% calc(0.008 + 0.006 * var(--c)) var(--h));
+    --sheet-1: oklch(16% calc(0.006 + 0.004 * var(--c)) var(--h));
+    --sheet-2: oklch(21.5% calc(0.007 + 0.005 * var(--c)) var(--h));
+    --sheet-3: oklch(27% calc(0.008 + 0.006 * var(--c)) var(--h));
+    --sheet-4: oklch(32% calc(0.009 + 0.007 * var(--c)) var(--h));
+    --color-raised: oklch(25% calc(0.008 + 0.005 * var(--c)) var(--h));
     --color-ink: oklch(93% 0.008 var(--h));
     --color-ink-2: oklch(79% 0.012 var(--h));
     --color-muted: oklch(68% 0.014 var(--h));
     --color-rule: oklch(29% calc(0.008 + 0.006 * var(--c)) var(--h));
     --color-edge: oklch(54% calc(0.01 + 0.01 * var(--c)) var(--h));
+    --color-fill: color-mix(in oklab, var(--color-ink) 9%, transparent);
+    --color-fill-2: color-mix(in oklab, var(--color-ink) 15%, transparent);
     --color-mine: oklch(30.5% calc(0.06 * var(--c)) var(--h));
     --color-mine-2: oklch(36% calc(0.07 * var(--c)) var(--h));
     --color-accent: oklch(78% calc(0.1 * var(--c)) var(--h));
@@ -192,11 +209,9 @@
     --color-veil: oklch(8% 0.01 var(--h) / 0.6);
     --color-shade: oklch(6% 0.01 var(--h) / 0.5);
     --color-grid: oklch(80% calc(0.04 * var(--c)) var(--h) / 0.07);
-    --google-paper: #131314;
-    --google-edge: #8e918f;
-    --google-ink: #e3e3e3;
   }
 }
+@media (prefers-contrast: more) { :root { --color-outline: var(--color-edge); } }
 
 /* The fixed color of every person: behind the picture (--tint) and for the name in groups (--tint-ink). */
 :root {

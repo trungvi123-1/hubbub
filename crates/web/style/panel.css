@@ -1,10 +1,11 @@
 /* ---- The side panel ---- */
-.side { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--color-paper); border-left: 1px solid var(--color-rule); }
+/* A shade darker than the middle, and so is everything on it */
+.side { --color-paper: var(--sheet-2); --color-paper-2: var(--sheet-3); --color-paper-3: var(--sheet-4); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--color-paper); }
 .side .lines { padding: var(--space-md) var(--space-sm); }
 .side .composer { padding-inline: var(--space-sm); }
 .side .sheet { max-width: 100%; }
 .side-note { min-height: 1lh; padding-inline: var(--space-md); font-size: var(--text-xs); color: var(--color-muted); }
-.thread-count { display: flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px solid var(--color-rule); font-size: var(--text-sm); color: var(--color-muted); }
+.thread-count { display: flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-md); font-size: var(--text-sm); color: var(--color-muted); }
 .thread-count .icon { color: var(--color-accent); }
 
 .answer { grid-template-columns: minmax(0, 1fr); }
@@ -18,9 +19,9 @@
 .info-top .online { width: 1.1rem; height: 1.1rem; right: 2px; bottom: 2px; }
 .info-top h3 { font-size: var(--text-xl); }
 .info-top .btn { margin-top: var(--space-xs); }
-.side .settings-list { padding-inline: var(--space-md); border-block: 1px solid var(--color-rule); }
+.info > section { width: 100%; max-width: 36rem; margin-inline: auto; }
+.info > .settings-list { padding: var(--space-xs) var(--space-md); }
 .info-block { display: grid; gap: var(--space-xs); padding: var(--space-md); }
-.info-block + .info-block { border-top: 1px solid var(--color-rule); }
 .info-block > header { display: flex; align-items: center; gap: var(--space-2xs); }
 .info-block > header h3 { flex: 1; font-size: var(--text-md); }
 .info-block .people { margin-inline: calc(-1 * var(--space-xs)); }
@@ -31,29 +32,30 @@
 .photo-grid button { aspect-ratio: 1; overflow: hidden; background: var(--color-paper-3); cursor: zoom-in; }
 .photo-grid img { width: 100%; height: 100%; object-fit: cover; }
 
-@media (max-width: 68rem) { .side { border-left: 0; } }
+@media (max-width: 74rem) { .side { --color-paper: var(--sheet-1); --color-paper-2: var(--sheet-2); --color-paper-3: var(--sheet-3); } }
 
 /* ---- Plugin cards ---- */
 .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); padding-block: var(--space-2xs); min-width: 0; }
 .card h3 { font-size: var(--text-md); }
 .card-buttons { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.card-buttons .btn.tone-accent { background: var(--color-primary); border-color: transparent; color: var(--color-accent-ink); }
-.meter { position: relative; display: flex; align-items: center; gap: var(--space-sm); width: 100%; min-height: 2.375rem; padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-paper-2); overflow: hidden; isolation: isolate; font-size: var(--text-sm); }
+.card-buttons .btn.tone-accent { background: var(--color-primary); color: var(--color-accent-ink); }
+.meter { position: relative; display: flex; align-items: center; gap: var(--space-sm); width: 100%; min-height: 2.375rem; padding: var(--space-2xs) var(--space-sm); border: 1px solid var(--color-outline); border-radius: var(--radius-control); background: var(--color-fill); overflow: hidden; isolation: isolate; font-size: var(--text-sm); }
 .meter + .meter { margin-top: calc(-1 * var(--space-2xs)); }
 .meter-bar { position: absolute; inset: 0; z-index: -1; background: var(--color-mine-2); transform-origin: left; transform: scaleX(var(--part)); transition: transform var(--dur-long) var(--ease-out); }
 .meter-label { display: flex; align-items: center; gap: var(--space-2xs); flex: 1; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
 .meter-label .icon { width: 1.05rem; height: 1.05rem; color: var(--color-accent); }
 .meter-detail { color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
-.meter.active { box-shadow: inset 0 0 0 1px var(--color-accent); }
-.grid { display: grid; width: 100%; max-width: calc(var(--columns) * 5rem); container-type: inline-size; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 1px; padding: 1px; border-radius: var(--radius-small); background: var(--color-rule); overflow: hidden; }
-.cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; background: var(--color-paper); font-size: var(--text-md); font-weight: 600; line-height: 1; }
+.meter.active .meter-label { color: var(--color-accent); }
+.grid { display: grid; width: 100%; max-width: calc(var(--columns) * 5rem); container-type: inline-size; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 3px; }
+.grid.dense { gap: 2px; }
+.cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: var(--radius-small); background: var(--color-fill); font-size: var(--text-md); font-weight: 600; line-height: 1; }
 .grid.dense .cell { font-size: var(--text-xs); }
 /* Game pieces grow with their cell */
 .cell.mark { font-size: clamp(0.85rem, calc(46cqw / var(--columns)), 2.5rem); }
 .cell.tone-accent { color: var(--color-accent); }
 .cell.tone-good { background: var(--color-signal); color: var(--color-signal-ink); }
 button.cell:focus-visible { outline-offset: -2px; }
-@media (hover: hover) { button.cell:hover:not(:disabled) { background: var(--color-accent-soft); } }
+@media (hover: hover) { button.cell:hover:not(:disabled) { background: var(--color-mine-2); } }
 .checklist { display: grid; }
 .checklist label { display: flex; align-items: flex-start; gap: var(--space-xs); padding-block: var(--space-2xs); cursor: pointer; }
 .checklist input { margin-top: 0.4rem; }
@@ -62,6 +64,5 @@ button.cell:focus-visible { outline-offset: -2px; }
 .card-input .btn { min-height: 2.5rem; }
 .facts { display: grid; font-size: var(--text-sm); }
 .facts div { display: flex; justify-content: space-between; gap: var(--space-md); padding-block: var(--space-2xs); }
-.facts div + div { border-top: 1px solid var(--color-rule); }
 .facts dt { color: var(--color-ink-2); }
 .facts dd { font-weight: 550; text-align: right; overflow-wrap: anywhere; }

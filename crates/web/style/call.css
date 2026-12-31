@@ -22,14 +22,14 @@ body:has(.call) .toasts { bottom: calc(7rem + env(safe-area-inset-bottom)); }
 .tile { position: relative; display: grid; place-items: center; min-height: 0; border-radius: var(--radius-sheet); background: var(--color-field); overflow: hidden; }
 .tile > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tile > video.mirrored { transform: scaleX(-1); }
-.tile > .avatar { width: 6.5rem; height: 6.5rem; font-size: 2.3rem; }
-.tile > footer { position: absolute; left: var(--space-xs); bottom: var(--space-xs); display: flex; align-items: center; gap: var(--space-2xs); max-width: calc(100% - 2 * var(--space-xs)); padding: var(--space-3xs) var(--space-xs); border-radius: var(--radius-control); background: var(--color-scrim); font-size: var(--text-sm); }
+.tile > .avatar { width: 6.5rem; height: 6.5rem; font-size: 2.3rem; transition: box-shadow var(--dur-short) var(--ease-out); }
+.tile > footer { position: absolute; left: var(--space-xs); bottom: var(--space-xs); display: flex; align-items: center; gap: var(--space-2xs); max-width: calc(100% - 2 * var(--space-xs)); padding: var(--space-3xs) var(--space-xs); border-radius: var(--radius-control); background: var(--color-scrim); font-size: var(--text-sm); transition: background-color var(--dur-short) var(--ease-out); }
 .tile > footer b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .tile > footer small { color: var(--color-field-ink-2); white-space: nowrap; }
 .tile > footer .icon { width: 1rem; height: 1rem; }
-/* Whoever speaks gets a frame */
-.tile::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--color-leaf); border-radius: inherit; opacity: 0; pointer-events: none; transition: opacity var(--dur-short) var(--ease-out); }
-.tile.loud::after { opacity: 1; }
+/* Whoever speaks lights up: the name, and the face when there is no picture */
+.tile.loud > footer { background: var(--color-leaf); color: var(--color-on-leaf); }
+.tile.loud > .avatar { box-shadow: 0 0 0 0.3em color-mix(in oklab, var(--color-leaf) 55%, transparent); }
 
 /* Two people: the other one takes all the room, and I sit in the corner */
 .call.pair .tiles { grid-template-columns: minmax(0, 1fr); }
@@ -37,10 +37,6 @@ body:has(.call) .toasts { bottom: calc(7rem + env(safe-area-inset-bottom)); }
 .call.pair .tile:not(.me) > .avatar { width: 9rem; height: 9rem; font-size: 3.2rem; }
 .call.pair .tile.me { position: absolute; right: calc(var(--space-md) + var(--space-sm)); bottom: var(--space-sm); width: min(30%, 14rem); aspect-ratio: 4 / 3; box-shadow: var(--shadow-float); }
 .tile.waiting > .avatar { animation: breathe 1s var(--ease-in-out) infinite alternate; }
-/* Without pictures, the frame goes around the face */
-.call.pair .tile:not(:has(video))::after { display: none; }
-.call.pair .tile > .avatar { outline: 4px solid transparent; outline-offset: 8px; transition: outline-color var(--dur-short) var(--ease-out); }
-.call.pair .tile.loud > .avatar { outline-color: var(--color-leaf); }
 
 /* Somebody shares a screen: it gets the room, and the people line up beside it */
 .tile.screen > video { object-fit: contain; }
@@ -79,7 +75,7 @@ body:has(.call) .toasts { bottom: calc(7rem + env(safe-area-inset-bottom)); }
 .call.small .call-key .icon { width: 1.25rem; height: 1.25rem; }
 
 /* Somebody calls */
-.ringing { position: fixed; inset: var(--space-md) 0 auto; z-index: var(--z-toast); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm) var(--space-md); width: min(27rem, calc(100% - 2 * var(--space-md))); margin-inline: auto; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-sheet); background: var(--color-paper); box-shadow: var(--shadow-float); animation: rise var(--dur-long) var(--ease-out); }
+.ringing { position: fixed; inset: var(--space-md) 0 auto; z-index: var(--z-toast); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm) var(--space-md); width: min(27rem, calc(100% - 2 * var(--space-md))); margin-inline: auto; padding: var(--space-md); border: 1px solid var(--color-outline); border-radius: var(--radius-sheet); background: var(--color-raised); box-shadow: var(--shadow-float); animation: rise var(--dur-long) var(--ease-out); }
 .ringing > .avatar { animation: breathe 0.7s var(--ease-in-out) infinite alternate; }
 .ringing-who { display: grid; min-width: 0; line-height: 1.35; }
 .ringing-who b { font-size: var(--text-lg); overflow-wrap: anywhere; }
@@ -89,7 +85,7 @@ body:has(.call) .toasts { bottom: calc(7rem + env(safe-area-inset-bottom)); }
 .ringing-keys .btn { flex: 1; min-height: 2.75rem; }
 
 /* What a chat shows of a call */
-.call-strip { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); background: var(--color-accent-soft); }
+.call-strip { display: flex; align-items: center; gap: var(--space-sm); margin: 0 var(--space-sm) var(--space-2xs); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-mine); flex: none; }
 .call-strip > .icon { color: var(--color-accent); }
 .call-strip span { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
 .call-strip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-2); }

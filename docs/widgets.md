@@ -47,7 +47,7 @@ Use these variables instead of colors of your own. They follow the person’s th
 |---|---|
 | `--bg`, `--surface`, `--surface-2` | The background, and areas that stand out from it |
 | `--text`, `--muted` | Text, and text that matters less |
-| `--border` | Lines and outlines |
+| `--border` | Thin lines, where they are really needed. Areas look best told apart by `--surface`, without outlines around them |
 | `--accent`, `--accent-soft` | Highlighted text, and a soft area behind it |
 | `--primary`, `--on-primary` | A strong area, and the text on it |
 | `--good`, `--warn`, `--bad` | Right, careful, wrong |

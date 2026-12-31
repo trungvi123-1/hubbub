@@ -27,22 +27,25 @@ small { color: var(--muted); }
 body > :nth-last-child(1 of :not(script, style)) { margin-bottom: 0; }
 a { color: var(--accent); }
 img, svg, canvas, video { max-width: 100%; }
-button, input, select, textarea { max-width: 100%; border: 1px solid var(--edge); border-radius: var(--radius); background: transparent; color: inherit; font: inherit; }
+button, input, select, textarea { max-width: 100%; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; }
 button { min-height: 40px; padding: 4px 14px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
-button.primary { border-color: transparent; background: var(--primary); color: var(--on-primary); }
+button.primary { background: var(--primary); color: var(--on-primary); }
 :is(button, input, select, textarea):disabled { opacity: 0.55; cursor: not-allowed; }
 button:active:not(:disabled) { transform: translateY(1px); }
-input, select, textarea { min-height: 40px; padding: 6px 12px; background: var(--bg); }
+input, select, textarea { min-height: 40px; padding: 6px 12px; }
 input:is([type="checkbox"], [type="radio"]) { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--primary); }
 input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--primary); }
 input[type="color"] { padding: 3px; }
 ::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):focus-visible { outline-color: transparent; box-shadow: inset 0 -2px 0 var(--focus); }
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+th, td { padding: 6px 8px; text-align: left; vertical-align: top; }
+tbody tr:nth-child(odd) { background: var(--surface); }
 th { color: var(--muted); font-weight: 550; }
 progress { accent-color: var(--primary); }
-@media (hover: hover) { button:not(:disabled):hover { background: var(--surface); } button.primary:not(:disabled):hover { background: var(--primary); filter: brightness(1.12); } }
+@media (prefers-contrast: more) { button, input, select, textarea { border-color: var(--edge); } }
+@media (hover: hover) { button:not(:disabled):hover { background: var(--surface-2); } button.primary:not(:disabled):hover { background: var(--primary); filter: brightness(1.12); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
 </style>
 </head>

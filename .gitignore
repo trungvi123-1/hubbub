@@ -1,0 +1,7 @@
+/target
+/dist
+/data
+.env
+/.claude
+*.log
+.DS_Store

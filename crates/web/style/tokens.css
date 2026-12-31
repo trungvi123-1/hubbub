@@ -1,0 +1,219 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom · idea: "a letter whose hole is a speech bubble, and a name built from one stem and one bowl" · vibe: "bold, compact, warm, talkative"
+ * paper: oklch(98.6% 0.004 30) · accent: oklch(45% 0.13 26) · display: Segoe UI Variable (system) · body: system
+ * nav: colored column on the left, the open chat joined to the sheet of paper · signature: the wordmark whose letters turn up one by one, bars that move like voices · states: loading, empty, error, full
+ * axes: light/grotesk-sans/warm · posture: committed (the left column carries the color) · modes: light+dark · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V5 · weakest: H, list and chat compete for attention; the open row takes the color of the paper to lead the eye to the right */
+/* Hallmark · waive 37 · two cuts of Segoe UI Variable for text and headings, one face for code, and the system's color emoji · reactions and plugin cards in a chat need real emoji, which no text face has */
+
+/* A color is just a hue (--h) and a strength (--c). Every shade follows from those two, so a new color is one more
+   line here. */
+:root { --h: 26; --c: 1; --signal-h: 76; }
+[data-color="oxblood"] { --h: 26; --c: 1; }
+[data-color="teal"] { --h: 200; --c: 0.6; }
+[data-color="moss"] { --h: 135; --c: 0.62; }
+[data-color="indigo"] { --h: 262; --c: 0.95; }
+[data-color="violet"] { --h: 302; --c: 1.05; }
+[data-color="lotus"] { --h: 355; --c: 1.15; }
+[data-color="umber"] { --h: 52; --c: 0.62; }
+[data-color="graphite"] { --h: 250; --c: 0; }
+
+:root {
+  color-scheme: light;
+
+  /* The left column */
+  --color-field: oklch(34% calc(0.092 * var(--c)) var(--h));
+  --color-field-2: oklch(40% calc(0.1 * var(--c)) var(--h));
+  --color-field-3: oklch(28.5% calc(0.078 * var(--c)) var(--h));
+  --color-field-ink: oklch(97% calc(0.01 * var(--c)) var(--h));
+  --color-field-ink-2: oklch(82% calc(0.045 * var(--c)) var(--h));
+
+  /* Paper and ink */
+  --color-paper: oklch(98.8% 0.003 var(--h));
+  --color-paper-2: oklch(95.6% calc(0.004 + 0.004 * var(--c)) var(--h));
+  --color-paper-3: oklch(92.4% calc(0.005 + 0.006 * var(--c)) var(--h));
+  --color-ink: oklch(23% calc(0.008 + 0.014 * var(--c)) var(--h));
+  --color-ink-2: oklch(41% calc(0.008 + 0.012 * var(--c)) var(--h));
+  --color-muted: oklch(52% calc(0.008 + 0.01 * var(--c)) var(--h));
+  --color-rule: oklch(89.5% calc(0.005 + 0.006 * var(--c)) var(--h));
+  --color-edge: oklch(64% calc(0.006 + 0.012 * var(--c)) var(--h));
+
+  /* My own sheets */
+  --color-mine: oklch(92.4% calc(0.036 * var(--c)) var(--h));
+  --color-mine-2: oklch(88.6% calc(0.05 * var(--c)) var(--h));
+
+  --color-accent: oklch(45% calc(0.13 * var(--c)) var(--h));
+  --color-accent-soft: oklch(94% calc(0.026 * var(--c)) var(--h));
+  --color-primary: oklch(40% calc(0.112 * var(--c)) var(--h));
+  --color-primary-2: oklch(34% calc(0.1 * var(--c)) var(--h));
+  --color-accent-ink: oklch(98% calc(0.008 * var(--c)) var(--h));
+  --color-focus: oklch(50% calc(0.16 * var(--c)) var(--h));
+
+  /* Signal: something wants attention. Leaf: someone is online. */
+  --color-signal: oklch(82% 0.145 var(--signal-h));
+  --color-signal-ink: oklch(26% 0.05 60);
+  --color-leaf: oklch(62% 0.16 142);
+
+  --color-error: oklch(50% 0.2 18);
+  --color-error-soft: oklch(95% 0.03 18);
+  --color-success: oklch(46% 0.12 148);
+  --color-warn: oklch(50% 0.11 70);
+  --color-flash: oklch(92% 0.09 88);
+  --color-veil: oklch(20% 0.02 var(--h) / 0.42);
+  --color-shade: oklch(20% 0.03 var(--h) / 0.2);
+  --color-grid: oklch(60% calc(0.06 * var(--c)) var(--h) / 0.13);
+
+  /* On top of moving pictures, the same in light and dark */
+  --color-scrim: oklch(18% 0.02 var(--h) / 0.62);
+  --color-stop: oklch(54% 0.21 25);
+  --color-stop-2: oklch(48% 0.2 25);
+  --color-stop-ink: oklch(98% 0.01 25);
+
+  /* Google asks for exactly these around its mark, and in it */
+  --google-paper: #ffffff;
+  --google-edge: #747775;
+  --google-ink: #1f1f1f;
+  --google-red: #ea4335;
+  --google-blue: #4285f4;
+  --google-yellow: #fbbc05;
+  --google-green: #34a853;
+
+  --font-body: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Noto Sans", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, "Noto Sans", sans-serif;
+  --font-mono: "Cascadia Code", "SF Mono", ui-monospace, "Roboto Mono", Consolas, monospace;
+  --font-emoji: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.074rem;
+
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  --radius-sheet: 16px;
+  --radius-control: 10px;
+  --radius-small: 6px;
+  --radius-pill: 999px;
+  --shadow-float: 0 1px 2px var(--color-shade), 0 8px 18px -6px var(--color-shade);
+
+  --rail: 21rem;
+  --side: 24rem;
+  --bar: 3.75rem;
+  --measure: 50rem;
+
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-modal: 400;
+  --z-toast: 500;
+}
+
+/* Dark: every color is worked out again, not inverted. Raised surfaces get lighter. */
+[data-mode="dark"] {
+  color-scheme: dark;
+  --color-field: oklch(21% calc(0.04 * var(--c)) var(--h));
+  --color-field-2: oklch(28% calc(0.055 * var(--c)) var(--h));
+  --color-field-3: oklch(17% calc(0.032 * var(--c)) var(--h));
+  --color-field-ink: oklch(94% calc(0.01 * var(--c)) var(--h));
+  --color-field-ink-2: oklch(76% calc(0.03 * var(--c)) var(--h));
+  --color-paper: oklch(16% calc(0.006 + 0.004 * var(--c)) var(--h));
+  --color-paper-2: oklch(21.5% calc(0.007 + 0.005 * var(--c)) var(--h));
+  --color-paper-3: oklch(27% calc(0.008 + 0.006 * var(--c)) var(--h));
+  --color-ink: oklch(93% 0.008 var(--h));
+  --color-ink-2: oklch(79% 0.012 var(--h));
+  --color-muted: oklch(68% 0.014 var(--h));
+  --color-rule: oklch(29% calc(0.008 + 0.006 * var(--c)) var(--h));
+  --color-edge: oklch(54% calc(0.01 + 0.01 * var(--c)) var(--h));
+  --color-mine: oklch(30.5% calc(0.06 * var(--c)) var(--h));
+  --color-mine-2: oklch(36% calc(0.07 * var(--c)) var(--h));
+  --color-accent: oklch(78% calc(0.1 * var(--c)) var(--h));
+  --color-accent-soft: oklch(26% calc(0.035 * var(--c)) var(--h));
+  --color-primary: oklch(50% calc(0.13 * var(--c)) var(--h));
+  --color-primary-2: oklch(54% calc(0.135 * var(--c)) var(--h));
+  --color-focus: oklch(76% calc(0.13 * var(--c)) var(--h));
+  --color-leaf: oklch(74% 0.16 142);
+  --color-error: oklch(74% 0.15 18);
+  --color-error-soft: oklch(27% 0.06 18);
+  --color-success: oklch(77% 0.13 148);
+  --color-warn: oklch(80% 0.11 80);
+  --color-flash: oklch(38% 0.07 82);
+  --color-veil: oklch(8% 0.01 var(--h) / 0.6);
+  --color-shade: oklch(6% 0.01 var(--h) / 0.5);
+  --color-grid: oklch(80% calc(0.04 * var(--c)) var(--h) / 0.07);
+  --google-paper: #131314;
+  --google-edge: #8e918f;
+  --google-ink: #e3e3e3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) {
+    color-scheme: dark;
+    --color-field: oklch(21% calc(0.04 * var(--c)) var(--h));
+    --color-field-2: oklch(28% calc(0.055 * var(--c)) var(--h));
+    --color-field-3: oklch(17% calc(0.032 * var(--c)) var(--h));
+    --color-field-ink: oklch(94% calc(0.01 * var(--c)) var(--h));
+    --color-field-ink-2: oklch(76% calc(0.03 * var(--c)) var(--h));
+    --color-paper: oklch(16% calc(0.006 + 0.004 * var(--c)) var(--h));
+    --color-paper-2: oklch(21.5% calc(0.007 + 0.005 * var(--c)) var(--h));
+    --color-paper-3: oklch(27% calc(0.008 + 0.006 * var(--c)) var(--h));
+    --color-ink: oklch(93% 0.008 var(--h));
+    --color-ink-2: oklch(79% 0.012 var(--h));
+    --color-muted: oklch(68% 0.014 var(--h));
+    --color-rule: oklch(29% calc(0.008 + 0.006 * var(--c)) var(--h));
+    --color-edge: oklch(54% calc(0.01 + 0.01 * var(--c)) var(--h));
+    --color-mine: oklch(30.5% calc(0.06 * var(--c)) var(--h));
+    --color-mine-2: oklch(36% calc(0.07 * var(--c)) var(--h));
+    --color-accent: oklch(78% calc(0.1 * var(--c)) var(--h));
+    --color-accent-soft: oklch(26% calc(0.035 * var(--c)) var(--h));
+    --color-primary: oklch(50% calc(0.13 * var(--c)) var(--h));
+    --color-primary-2: oklch(54% calc(0.135 * var(--c)) var(--h));
+    --color-focus: oklch(76% calc(0.13 * var(--c)) var(--h));
+    --color-leaf: oklch(74% 0.16 142);
+    --color-error: oklch(74% 0.15 18);
+    --color-error-soft: oklch(27% 0.06 18);
+    --color-success: oklch(77% 0.13 148);
+    --color-warn: oklch(80% 0.11 80);
+    --color-flash: oklch(38% 0.07 82);
+    --color-veil: oklch(8% 0.01 var(--h) / 0.6);
+    --color-shade: oklch(6% 0.01 var(--h) / 0.5);
+    --color-grid: oklch(80% calc(0.04 * var(--c)) var(--h) / 0.07);
+    --google-paper: #131314;
+    --google-edge: #8e918f;
+    --google-ink: #e3e3e3;
+  }
+}
+
+/* The fixed color of every person: behind the picture (--tint) and for the name in groups (--tint-ink). */
+:root {
+  --tint-l: 47%;
+  --tint-ink-l: 44%;
+}
+[data-mode="dark"] { --tint-ink-l: 78%; }
+@media (prefers-color-scheme: dark) { :root:not([data-mode]) { --tint-ink-l: 78%; } }
+.tint-0 { --tint-h: 28; }
+.tint-1 { --tint-h: 58; }
+.tint-2 { --tint-h: 95; }
+.tint-3 { --tint-h: 145; }
+.tint-4 { --tint-h: 195; }
+.tint-5 { --tint-h: 250; }
+.tint-6 { --tint-h: 300; }
+.tint-7 { --tint-h: 350; }
+[class*="tint-"] {
+  --color-tint: oklch(var(--tint-l) 0.085 var(--tint-h));
+  --color-tint-ink: oklch(var(--tint-ink-l) 0.1 var(--tint-h));
+}

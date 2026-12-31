@@ -1,0 +1,18 @@
+[package]
+name = "hubbub-script-runner"
+description = "Runs plugin scripts; compiled to WebAssembly and built into the server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hubbub-protocol.workspace = true
+rhai = { workspace = true, features = ["std", "serde", "no_time", "no_module", "no_custom_syntax", "only_i64"] }
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+hubbub-plugin-sdk.workspace = true

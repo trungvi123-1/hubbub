@@ -1,0 +1,14 @@
+[package]
+name = "hubbub-mock-llm"
+description = "A pretend AI server for developing and testing Hubbub without paying for an API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+futures-util.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

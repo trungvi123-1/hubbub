@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Widget</title>
+<!--
+  Every widget runs in this page, inside a frame of its own. The headers it is served with (see web.rs) cut it off from
+  the network and from the app: it has no cookies, no storage and no way to load anything. All it can do is ask the app,
+  which lives in the parent window and decides together with the person. docs/widgets.md describes the `hubbub` object.
+-->
+<style>
+/* Six colors for charts and games. White is easy to read on all of them. */
+:root {
+  --c1: oklch(54% 0.16 27); --c2: oklch(54% 0.11 70); --c3: oklch(51% 0.11 150);
+  --c4: oklch(52% 0.1 230); --c5: oklch(52% 0.15 285); --c6: oklch(54% 0.16 350);
+  --radius: 10px;
+}
+*, ::before, ::after { box-sizing: border-box; }
+html { overflow: auto hidden; font: 15px/1.5 var(--font, system-ui, sans-serif); color: var(--text); background: transparent; -webkit-text-size-adjust: 100%; }
+body { margin: 0; padding: 3px; overflow-wrap: anywhere; }
+h1, h2, h3 { margin: 0 0 0.5em; font-family: var(--font-display); font-size: 1.15rem; font-weight: 650; line-height: 1.3; text-wrap: balance; }
+h3 { font-size: 1rem; }
+p { margin: 0 0 0.6em; }
+ul, ol { margin: 0 0 0.6em; padding-left: 1.5em; }
+small { color: var(--muted); }
+body > :nth-last-child(1 of :not(script, style)) { margin-bottom: 0; }
+a { color: var(--accent); }
+img, svg, canvas, video { max-width: 100%; }
+button, input, select, textarea { max-width: 100%; border: 1px solid var(--edge); border-radius: var(--radius); background: transparent; color: inherit; font: inherit; }
+button { min-height: 40px; padding: 4px 14px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+button.primary { border-color: transparent; background: var(--primary); color: var(--on-primary); }
+:is(button, input, select, textarea):disabled { opacity: 0.55; cursor: not-allowed; }
+button:active:not(:disabled) { transform: translateY(1px); }
+input, select, textarea { min-height: 40px; padding: 6px 12px; background: var(--bg); }
+input:is([type="checkbox"], [type="radio"]) { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--primary); }
+input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--primary); }
+input[type="color"] { padding: 3px; }
+::placeholder { color: var(--muted); opacity: 1; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 550; }
+progress { accent-color: var(--primary); }
+@media (hover: hover) { button:not(:disabled):hover { background: var(--surface); } button.primary:not(:disabled):hover { background: var(--primary); filter: brightness(1.12); } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+</style>
+</head>
+<body>
+<script>
+(() => {
+  "use strict";
+  const app = window.parent;
+  if (app === window) return;
+
+  // ---- Talking to the app ----
+
+  const waiting = new Map();
+  let calls = 0;
+  const tell = message => app.postMessage(JSON.stringify(message), "*");
+
+  function call(name, args = {}) {
+    const id = ++calls;
+    const answer = new Promise((resolve, reject) => {
+      tell({ id, call: name, args });
+      waiting.set(id, { resolve, reject });
+    });
+    // The app tells the person when something does not work, so nobody has to catch it here as well.
+    answer.catch(() => {});
+    return Object.assign(answer, { call: id });
+  }
+
+  // ---- What the widget keeps ----
+
+  // What the server has. Changes on their way there are put on top of it, so that a press shows at once.
+  let kept = { data: {}, people: [] };
+  let sent = [];
+  let next = null;
+  let lastSent = 0;
+  const listeners = { change: new Set(), message: new Set() };
+
+  function step(target, { op, key, value, by }) {
+    const list = Array.isArray(target[key]) ? target[key] : [];
+    if (op === "set" && value === null) delete target[key];
+    else if (op === "set") target[key] = value;
+    else if (op === "add") target[key] = (typeof target[key] === "number" ? target[key] : 0) + by;
+    else if (op === "push") target[key] = [...list, value];
+    else target[key] = list.filter(entry => JSON.stringify(entry) !== JSON.stringify(value));
+  }
+
+  function refresh() {
+    const { data, people } = structuredClone(kept);
+    let mine = people.find(person => person.me);
+    for (const batch of next ? [...sent, next] : sent) {
+      batch.data.forEach(change => step(data, change));
+      if (batch.mine.length && !mine) people.push(mine = { ...hubbub.me, me: true, data: {} });
+      batch.mine.forEach(change => step(mine.data, change));
+    }
+    hubbub.data = data;
+    hubbub.mine = mine ? mine.data : {};
+    hubbub.people = people.filter(person => Object.keys(person.data).length);
+    announce();
+  }
+
+  let announcing = false;
+  function announce() {
+    if (announcing) return;
+    announcing = true;
+    // Not at once: a widget that saves whenever something changes must not lock up the page.
+    setTimeout(() => {
+      announcing = false;
+      listeners.change.forEach(listener => listener(hubbub));
+    });
+  }
+
+  function change(part, steps) {
+    // Turning it into JSON right away shows mistakes where they are made, and later changes to the value do not count.
+    steps = JSON.parse(JSON.stringify(steps));
+    if (!next) {
+      next = { data: [], mine: [] };
+      // Presses in a row travel together, four times a second at most.
+      const wait = Math.max(50, lastSent + 250 - Date.now());
+      next.done = new Promise(resolve => setTimeout(() => resolve(flush()), wait));
+      next.done.catch(() => {});
+    }
+    next[part].push(...steps);
+    refresh();
+    return next.done;
+  }
+
+  function flush() {
+    const batch = next;
+    next = null;
+    lastSent = Date.now();
+    sent.push(batch);
+    const answer = call("change", { data: batch.data, mine: batch.mine });
+    batch.call = answer.call;
+    return answer.then(() => undefined, error => {
+      sent = sent.filter(other => other !== batch);
+      refresh();
+      throw error;
+    });
+  }
+
+  const setting = values => Object.entries(values).map(([key, value]) => ({ op: "set", key, value: value ?? null }));
+  const id = thing => (thing && typeof thing === "object" ? thing.id : thing);
+
+  async function pictureData(picture) {
+    if (picture instanceof HTMLCanvasElement) return picture.toDataURL("image/png");
+    if (!(picture instanceof Blob)) return picture;
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(picture);
+    });
+  }
+
+  const hubbub = window.hubbub = {
+    me: {}, owner: null, isOwner: false, chat: {}, message: null, lang: "en", dark: false,
+    data: {}, mine: {}, people: [],
+
+    onChange(listener) {
+      listeners.change.add(listener);
+      listener(hubbub);
+      return () => listeners.change.delete(listener);
+    },
+    save: values => change("data", setting(values)),
+    saveMine: values => change("mine", setting(values)),
+    add: (key, by = 1) => change("data", [{ op: "add", key, by }]),
+    push: (key, value) => change("data", [{ op: "push", key, value }]),
+    pull: (key, value) => change("data", [{ op: "pull", key, value }]),
+
+    messages: (options = {}) => call("messages", { ...options, before: options.before?.seq }),
+    onMessage(listener) {
+      listeners.message.add(listener);
+      if (listeners.message.size === 1) call("follow");
+      return () => listeners.message.delete(listener);
+    },
+    members: () => call("members"),
+    picture: file => call("picture", { file: id(file) }),
+    send: (text, { replyTo } = {}) => call("send", { text: String(text), reply_to: id(replyTo) }),
+    async sendPicture(picture, { text = "", replyTo, name = "picture.png" } = {}) {
+      return call("send_picture", { picture: await pictureData(picture), text, reply_to: id(replyTo), name });
+    },
+    edit: (message, text) => call("edit", { message: id(message), text: String(text) }),
+    remove: message => call("remove", { message: id(message) }),
+    react: (message, emoji, on = true) => call("react", { message: id(message), emoji, on }),
+    pin: (message, on = true) => call("pin", { message: id(message), on }),
+    forward: message => call("forward", { message: id(message) }),
+    draft: text => call("draft", { text: String(text) }),
+    show: message => call("show", { message: id(message) }),
+
+    ai: prompt => call("ai", { prompt: String(prompt) }),
+    chats: () => call("chats"),
+    search: text => call("search", { text: String(text) }),
+    openChat: chat => call("open_chat", { chat: id(chat) }),
+    openPerson: person => call("open_person", { person: id(person) }),
+    updateChat: values => call("update_chat", values),
+    createGroup: ({ title, people = [] }) => call("create_group", { title, people: people.map(id) }),
+    look: values => call("look", values),
+    notify: text => call("notify", { text: String(text) }),
+    open: url => call("open", { url: new URL(url, "https://invalid.invalid").href }),
+    async copy(text) {
+      const field = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+      field.style.cssText = "position:fixed;top:0;opacity:0";
+      document.body.append(field);
+      field.select();
+      const done = document.execCommand("copy");
+      field.remove();
+      if (!done) throw new Error("copy() only works right after a press");
+    },
+    /** The value of a color, for drawing on a canvas: `hubbub.color("accent")`. */
+    color: name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim(),
+  };
+
+  // ---- Loops that never end ----
+
+  // Every loop asks before each round, see loops.rs. Nothing outside could stop it, and all other widgets would freeze.
+  const LOOP_MAX = 3000;
+  let since = 0, looked = 0, every = 1, left = 1;
+  window.__go = () => {
+    if (--left > 0) return true;
+    const now = performance.now();
+    if (!since) {
+      since = now;
+      // Gets its turn as soon as the loop makes a pause.
+      setTimeout(() => { since = 0; every = left = 1; });
+    } else if (now - since > LOOP_MAX) {
+      left = 1;
+      throw new Error("A loop went on for more than 3 seconds, so it was stopped");
+    }
+    // The clock is slow, so do not look at it every time.
+    every = now - looked < 2 ? Math.min(every * 2, 4096) : Math.max(every >> 1, 1);
+    left = every;
+    looked = now;
+    return true;
+  };
+
+  // ---- Things that do not work in here ----
+
+  const forgetful = () => {
+    const items = new Map();
+    return {
+      get length() { return items.size; },
+      key: at => [...items.keys()][at] ?? null,
+      getItem: key => items.get(String(key)) ?? null,
+      setItem: (key, value) => void items.set(String(key), String(value)),
+      removeItem: key => void items.delete(String(key)),
+      clear: () => items.clear(),
+    };
+  };
+  for (const name of ["localStorage", "sessionStorage"]) {
+    Object.defineProperty(window, name, { value: forgetful(), configurable: true });
+  }
+  window.alert = text => void hubbub.notify(text);
+  for (const name of ["confirm", "prompt"]) {
+    window[name] = () => { throw new Error(`${name}() does not work in a widget. Ask on the page itself`); };
+  }
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"]) delete window[name];
+  // Would throw away the whole page, this script included.
+  document.open = document.close = () => {};
+  document.write = document.writeln = (...pieces) => {
+    const script = document.currentScript;
+    if (script) script.insertAdjacentHTML("beforebegin", pieces.join(""));
+    else document.body.insertAdjacentHTML("beforeend", pieces.join(""));
+  };
+
+  const report = message => tell({ event: "error", message: String(message).slice(0, 500) });
+  window.addEventListener("error", event => {
+    const line = event.lineno ? ` (line ${event.lineno} of the script)` : "";
+    if (event.message) report(event.message + line);
+  });
+  window.addEventListener("unhandledrejection", event => {
+    // With a code it comes from the app, which has told the person already.
+    if (!event.reason?.code) report(event.reason?.message ?? event.reason);
+  });
+  document.addEventListener("securitypolicyviolation", event => {
+    report(`A widget cannot load anything from outside, but this one tried: ${event.blockedURI || event.violatedDirective}`);
+  });
+  document.addEventListener("click", event => {
+    const link = event.target.closest?.("a[href]");
+    if (!link || link.getAttribute("href").startsWith("#")) return;
+    event.preventDefault();
+    if (/^(https?|mailto|tel):/.test(link.href)) hubbub.open(link.href);
+  });
+
+  // A right click or a long press opens the menu of the message, except where the browser has a more useful one.
+  window.addEventListener("contextmenu", event => {
+    const special = "a[href], input, select, textarea, img, canvas, [contenteditable]";
+    if (event.defaultPrevented || event.target.closest?.(special) || String(getSelection())) return;
+    event.preventDefault();
+    tell({ event: "menu", x: event.clientX, y: event.clientY });
+  });
+
+  // ---- Drawing the page ----
+
+  const TALLEST = 640;
+  let height = 0;
+  let scrolls = false;
+  function measure() {
+    const { body, documentElement: root } = document;
+    const now = Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
+    // Only a page that is too tall gets a scroll bar. Others would lay themselves out beside it and never lose it again.
+    // The gap between the two limits keeps a page from switching back and forth.
+    if (scrolls ? now < TALLEST - 80 : now > TALLEST) {
+      scrolls = !scrolls;
+      root.style.overflowY = scrolls ? "auto" : "hidden";
+    }
+    // One for scrolling sideways needs room as well.
+    const total = now + window.innerHeight - root.clientHeight;
+    if (total !== height) tell({ event: "size", height: height = total });
+  }
+
+  function draw(page) {
+    // The frame is as tall as the page, so something as tall as the frame would never stop growing.
+    document.body.innerHTML = page.replace(/\b100[dls]?vh\b/g, "100%");
+  }
+
+  /** Scripts that arrive as a text do not run by themselves. */
+  function run() {
+    for (const still of document.body.querySelectorAll("script")) {
+      const script = document.createElement("script");
+      for (const { name, value } of still.attributes) script.setAttribute(name, value);
+      script.textContent = still.textContent;
+      still.replaceWith(script);
+    }
+    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+    window.dispatchEvent(new Event("load"));
+  }
+
+  const events = {
+    look({ dark, colors, fonts }) {
+      const root = document.documentElement.style;
+      const probe = document.documentElement;
+      root.colorScheme = dark ? "dark" : "light";
+      for (const [name, value] of Object.entries(colors)) {
+        // As plain numbers they also work on a canvas.
+        root.color = value;
+        root.setProperty(`--${name}`, getComputedStyle(probe).color);
+      }
+      root.color = "";
+      for (const [name, value] of Object.entries(fonts)) root.setProperty(`--${name}`, value);
+      hubbub.dark = dark;
+      announce();
+    },
+    halfway({ page }) {
+      draw(page);
+    },
+    start({ page, about, data, people }) {
+      Object.assign(hubbub, about);
+      document.documentElement.lang = hubbub.lang;
+      kept = { data, people };
+      refresh();
+      draw(page);
+      run();
+      measure();
+      tell({ event: "ready" });
+    },
+    kept({ data, people, done }) {
+      kept = { data, people };
+      sent = sent.filter(batch => !done.includes(batch.call));
+      refresh();
+    },
+    message({ message }) {
+      listeners.message.forEach(listener => listener(message));
+    },
+  };
+
+  window.addEventListener("message", event => {
+    if (event.source !== app) return;
+    const message = JSON.parse(event.data);
+    if (message.event) return events[message.event]?.(message);
+    const answer = waiting.get(message.id);
+    waiting.delete(message.id);
+    if (message.error) answer?.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
+    else answer?.resolve(message.value);
+  });
+
+  document.body.replaceChildren();
+  new ResizeObserver(measure).observe(document.body);
+  tell({ event: "hello" });
+})();
+</script>
+</body>
+</html>

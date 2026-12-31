@@ -1,0 +1,73 @@
+<!-- 🎡 Who pays? -->
+<style>
+  #stage { position: relative; width: min(100%, 260px); margin: 4px auto 12px; }
+  #wheel { display: block; width: 100%; transition: transform 3s cubic-bezier(0.12, 0.7, 0.1, 1); }
+  #mark { position: absolute; top: -3px; left: 50%; translate: -50%; border: 9px solid transparent; border-top: 16px solid var(--text); border-bottom: 0; }
+  #result { min-height: 1.5em; text-align: center; font-weight: 600; }
+  #bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  #names { width: 100%; margin-top: 12px; }
+</style>
+<div id="stage"><canvas id="wheel" width="520" height="520"></canvas><i id="mark"></i></div>
+<p id="result" role="status"></p>
+<div id="bar">
+  <button class="primary" id="spin">Spin</button>
+  <button id="tell">Tell everyone</button>
+  <button id="everyone">Use everyone here</button>
+</div>
+<label><small>Names, one per line</small><textarea id="names" rows="3"></textarea></label>
+<script>
+  const $ = id => document.getElementById(id);
+  let shown = null;
+
+  function wheel(names) {
+    const pen = $("wheel").getContext("2d");
+    pen.clearRect(0, 0, 520, 520);
+    const slice = (Math.PI * 2) / Math.max(names.length, 1);
+    names.forEach((name, i) => {
+      const from = i * slice - Math.PI / 2;
+      pen.beginPath();
+      pen.moveTo(260, 260);
+      pen.arc(260, 260, 252, from, from + slice);
+      pen.fillStyle = hubbub.color(`c${(i % 6) + 1}`);
+      pen.fill();
+      pen.save();
+      pen.translate(260, 260);
+      pen.rotate(from + slice / 2);
+      pen.fillStyle = "white";
+      pen.font = `600 30px ${hubbub.color("font")}`;
+      pen.textAlign = "right";
+      pen.textBaseline = "middle";
+      pen.fillText(name, 232, 0, 180);
+      pen.restore();
+    });
+  }
+
+  hubbub.onChange(() => {
+    const names = hubbub.data.names ?? [];
+    const spin = hubbub.data.spin;
+    wheel(names);
+    if (document.activeElement !== $("names")) $("names").value = names.join("\n");
+    $("spin").disabled = names.length < 2;
+    $("tell").disabled = !spin;
+    if (!spin) return ($("result").textContent = names.length < 2 ? "Add at least two names" : "Ready to spin");
+    const first = shown === null;
+    if (shown === spin.angle) return;
+    shown = spin.angle;
+    $("wheel").style.transitionDuration = first ? "0s" : "";
+    $("wheel").style.transform = `rotate(${spin.angle}deg)`;
+    $("result").textContent = first ? `${spin.winner} pays` : "…";
+    if (!first) setTimeout(() => ($("result").textContent = `${spin.winner} pays`), 3000);
+  });
+
+  $("spin").onclick = () => {
+    const names = hubbub.data.names;
+    const at = Math.floor(Math.random() * names.length);
+    const turns = Math.ceil((hubbub.data.spin?.angle ?? 0) / 360) + 5;
+    hubbub.save({ spin: { winner: names[at], angle: turns * 360 - ((at + 0.5) * 360) / names.length } });
+  };
+  $("tell").onclick = () => hubbub.send(`🎡 The wheel has spoken: **${hubbub.data.spin.winner}** pays!`);
+  $("everyone").onclick = async () => hubbub.save({ names: (await hubbub.members()).map(member => member.name), spin: null });
+  $("names").onchange = event => {
+    hubbub.save({ names: event.target.value.split("\n").map(name => name.trim()).filter(Boolean), spin: null });
+  };
+</script>

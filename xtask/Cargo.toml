@@ -1,0 +1,17 @@
+[package]
+name = "xtask"
+description = "Chores for working on Hubbub: packing the web app, running it, testing it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+brotli.workspace = true
+postgresql_embedded.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+wasm-bindgen-cli-support = "0.2.131"

@@ -1,0 +1,15 @@
+[package]
+name = "tic-tac-toe"
+description = "An example plugin for Hubbub, written in Rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# In a project of your own: hubbub-plugin-sdk = { git = "<address of the Hubbub repository>" }
+hubbub-plugin-sdk = { path = "../../crates/plugin-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

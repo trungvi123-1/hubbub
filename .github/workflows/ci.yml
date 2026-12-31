@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked
+      - run: cargo clippy --locked --package hubbub-web --target wasm32-unknown-unknown
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hubbub
+          POSTGRES_PASSWORD: hubbub
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready --username hubbub"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Every test is a server with its own pool of connections.
+      - run: docker exec "${{ job.services.postgres.id }}" psql --username hubbub --command "alter system set max_connections = 300" && docker restart "${{ job.services.postgres.id }}"
+      - run: cargo test --workspace --locked
+        env:
+          TEST_DATABASE_URL: postgres://hubbub:hubbub@localhost:5432/hubbub
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag hubbub .

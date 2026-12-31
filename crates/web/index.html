@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Hubbub</title>
+  <meta name="description" content="Hubbub is an open-source chat app where everyone brings their own AI and plugins.">
+  <meta name="theme-color" content="#5b2320">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/app.webmanifest">
+  <script src="/assets/{{theme}}"></script>
+  <link rel="stylesheet" href="/assets/{{css}}">
+  <link rel="modulepreload" href="/assets/{{script}}">
+  <link rel="preload" href="/assets/{{module}}" as="fetch" type="application/wasm" crossorigin>
+  <script type="module" src="/assets/{{boot}}"></script>
+</head>
+<body>
+  <div id="boot" class="boot" role="status" aria-label="Opening Hubbub">
+    <span class="buzz" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <noscript>Hubbub needs JavaScript and WebAssembly. Please turn them on and reload the page.</noscript>
+  </div>
+</body>
+</html>

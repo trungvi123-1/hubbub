@@ -1,0 +1,12 @@
+<!-- 👋 My widget -->
+<style>
+  #hands { margin-left: 8px; }
+</style>
+<button class="primary" id="wave">Wave</button>
+<span id="hands"></span>
+<script>
+  document.getElementById("wave").onclick = () => hubbub.add("waves");
+  hubbub.onChange(() => {
+    document.getElementById("hands").textContent = "👋".repeat(hubbub.data.waves ?? 0);
+  });
+</script>

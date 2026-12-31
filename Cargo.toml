@@ -1,0 +1,99 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*", "xtask"]
+default-members = ["crates/server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+hubbub-protocol = { path = "crates/protocol" }
+hubbub-plugin-sdk = { path = "crates/plugin-sdk" }
+
+anthropic = { version = "0.5", default-features = false, features = ["rustls", "http2"] }
+anyhow = "1"
+argon2 = "0.6"
+aws-lc-rs = { version = "1", default-features = false }
+axum = { version = "0.8.9", features = ["ws", "macros"] }
+base64 = "0.23"
+brotli = "9"
+bytes = "1"
+chacha20poly1305 = "0.11"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-channel = "0.3"
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+object_store = { version = "0.14", features = ["aws"] }
+postgresql_embedded = "0.22"
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "http2"] }
+rhai = { version = "1.28", default-features = false }
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs-native-roots", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util", "process"] }
+tokio-tungstenite = "0.30"
+tower-http = { version = "0.7", features = ["trace", "limit", "request-id", "set-header", "catch-panic"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url = "2"
+uuid = { version = "1.30", default-features = false, features = ["serde", "std"] }
+wasmi = "2"
+
+# ---- Build profiles ----
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Libraries that compute a lot are optimized in dev builds too. Otherwise hashing
+# passwords, handling photos and running plugins would be dozens of times slower.
+[profile.dev.package]
+"*" = { debug = false }
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }
+image = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+wasmi = { opt-level = 3 }
+wasmi_core = { opt-level = 3 }
+wasmi_ir = { opt-level = 3 }
+wasmi_collections = { opt-level = 3 }
+wasmparser = { opt-level = 3 }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# The web app: small files, so it opens fast.
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+# Not everything: wasm-bindgen reads which WebAssembly features are in use and removes the names itself.
+strip = "debuginfo"
+
+# The web app while working on it: compiles fast, big files are fine.
+[profile.web-dev]
+inherits = "dev"
+debug = false
+
+[profile.web-dev.package."*"]
+opt-level = 1
+
+# The script runner for plugins: speed first, because it runs inside a WASM interpreter.
+[profile.guest]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

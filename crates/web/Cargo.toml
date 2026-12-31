@@ -1,0 +1,53 @@
+[package]
+name = "hubbub-web"
+description = "The Hubbub app, written in Rust and running in the browser as WebAssembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+hubbub-protocol = { workspace = true, features = ["locales"] }
+base64.workspace = true
+chacha20poly1305 = { workspace = true, default-features = false, features = ["alloc"] }
+console_error_panic_hook = "0.1"
+futures-channel.workspace = true
+futures-util.workspace = true
+js-sys = "0.3"
+leptos = { version = "0.8.23", features = ["csr"] }
+send_wrapper = "0.6"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid = { workspace = true, features = ["v4", "v7", "js"] }
+vodozemac = { version = "0.12", default-features = false, features = ["wasm_js"] }
+wasm-bindgen = "0.2.131"
+wasm-bindgen-futures = "0.4"
+
+[dev-dependencies]
+# Runs what the forms in the studio write.
+hubbub-script-runner = { path = "../script-runner" }
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+  "AddEventListenerOptions", "AnalyserNode", "AudioContext", "AudioDestinationNode", "AudioNode", "AudioParam",
+  "AudioScheduledSourceNode", "BaseAudioContext", "Blob", "BlobEvent", "BlobPropertyBag",
+  "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent", "CloseEvent", "CssStyleDeclaration", "DataTransfer", "DataTransferItem", "DataTransferItemList",
+  "DisplayMediaStreamConstraints", "Document", "DomRect", "DomRectReadOnly", "DomStringMap", "DragEvent", "Element",
+  "Event", "EventTarget", "File", "FileList", "FilePropertyBag", "FileReader", "FocusEvent", "GainNode", "Headers",
+  "History", "HtmlAnchorElement", "HtmlAudioElement", "HtmlCanvasElement", "HtmlDialogElement", "HtmlDocument", "HtmlElement",
+  "HtmlIFrameElement", "HtmlImageElement", "HtmlInputElement", "HtmlMediaElement", "HtmlSelectElement",
+  "HtmlTextAreaElement", "HtmlVideoElement", "ImageBitmap", "InputEvent", "KeyboardEvent", "Location", "MediaDeviceInfo",
+  "MediaDevices", "MediaQueryList", "MediaRecorder", "MediaRecorderOptions", "MediaStream",
+  "MediaStreamAudioSourceNode", "MediaStreamConstraints", "MediaStreamTrack", "MessageEvent", "MouseEvent",
+  "MouseEventInit", "Navigator", "Node", "NodeList", "Notification", "NotificationOptions", "NotificationPermission",
+  "OscillatorNode", "OscillatorType", "PointerEvent", "ProgressEvent", "PushManager", "PushSubscription",
+  "PushSubscriptionOptionsInit", "RecordingState", "Request", "RequestCredentials", "RequestInit", "ResizeObserver",
+  "ResizeObserverEntry", "Response", "RtcConfiguration", "RtcDataChannel", "RtcDataChannelInit", "RtcIceCandidate",
+  "RtcIceCandidateInit", "RtcOfferOptions", "RtcPeerConnection", "RtcPeerConnectionIceEvent", "RtcPeerConnectionState", "RtcRtpParameters", "RtcRtpReceiver",
+  "RtcRtpSender", "RtcRtpTransceiver", "RtcRtpTransceiverDirection", "RtcRtpTransceiverInit", "RtcSdpType",
+  "RtcSessionDescription", "RtcSessionDescriptionInit", "ScrollBehavior", "ScrollIntoViewOptions",
+  "ScrollLogicalPosition", "ScrollToOptions", "Selection", "ServiceWorkerContainer", "ServiceWorkerRegistration",
+  "Storage", "StorageEvent", "SubmitEvent", "Url", "VisibilityState", "WebSocket", "Window", "XmlHttpRequest", "XmlHttpRequestUpload",
+]

@@ -1,0 +1,20 @@
+[package]
+name = "hubbub-protocol"
+description = "Types shared by the Hubbub server, app and plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# Carries the translations in `locales/`. Without it every text is English.
+locales = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full"] }

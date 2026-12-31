@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please do not open a public issue. Use **Report a vulnerability** under the *Security* tab of the repository, and describe what an attacker could do and how to reproduce it. You will hear back within a week.
+Please do not describe the problem in a public issue. Use **Report a vulnerability** under the *Security* tab of the repository, and say what an attacker could do and how to reproduce it. If you do not see that button, open an issue that only asks for a private way to get in touch.
 
 ## What Hubbub protects, and how
 

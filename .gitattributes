@@ -1,0 +1,2 @@
+# The same line ends on every system. Git for Windows changes them otherwise, and then files differ from what was tested.
+* text=auto eol=lf

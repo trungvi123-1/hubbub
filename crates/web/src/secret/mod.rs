@@ -672,6 +672,8 @@ fn forget_files(entries: &[Entry]) {
 
 #[cfg(test)]
 mod tests {
+    use vodozemac::olm::OlmMessage;
+
     use super::*;
 
     /// Two devices that are in a secret chat with each other.
@@ -723,7 +725,9 @@ mod tests {
         ann.say("Hi".into(), None, 1);
         ann.say("Are you there?".into(), None, 2);
         let twice = ann.outbox.clone();
-        assert!(!ann.is_sent(ann.log[0].id) && !twice[0].text.contains("Hi"));
+        assert!(!ann.is_sent(ann.log[0].id));
+        let sealed = serde_json::from_str::<OlmMessage>(&twice[1].text).unwrap().to_parts().1;
+        assert!(!sealed.windows(14).any(|w| w == b"Are you there?"), "nobody on the way can read it");
         assert!(twice[0].text.len() == twice[1].text.len() && !twice[0].quiet, "the length says nothing");
         assert_eq!(pass(&mut ann, &mut ben, 3), 2);
         assert!(twice.iter().all(|sent| !ben.take(sent.id, &sent.text, 4)), "another tab was faster");

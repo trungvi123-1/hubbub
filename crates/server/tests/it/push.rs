@@ -31,12 +31,10 @@ use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use tokio::net::TcpListener;
 
-use crate::common::{Server, User};
+use crate::common::{PATIENCE, PUSH_AFTER, Server, User};
 
-/// Long enough for everything that should arrive.
-const SOON: Duration = Duration::from_secs(5);
 /// Long enough to be sure that nothing comes.
-const NEVER: Duration = Duration::from_millis(1_200);
+const NEVER: Duration = PUSH_AFTER.saturating_mul(2);
 
 type Notes = Arc<Mutex<Vec<(String, HeaderMap, Vec<u8>)>>>;
 
@@ -105,7 +103,7 @@ impl Browser {
             if let Some((_, body)) = self.take() {
                 return serde_json::from_slice(&self.open(&body).expect("sealed for this browser")).unwrap();
             }
-            assert!(started.elapsed() < SOON, "no notification for {}", self.name);
+            assert!(started.elapsed() < PATIENCE, "no notification for {}", self.name);
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
@@ -166,7 +164,7 @@ async fn a_closed_browser_hears_about_messages() {
         if let Some(note) = phone.take() {
             break note;
         }
-        assert!(started.elapsed() < SOON);
+        assert!(started.elapsed() < PATIENCE);
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     assert!(!String::from_utf8_lossy(&body).contains("Second"));

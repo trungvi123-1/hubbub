@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use futures_util::future::join_all;
 use hubbub_protocol::{
     Uuid,
@@ -9,7 +7,7 @@ use hubbub_protocol::{
 use reqwest::Method;
 use serde_json::json;
 
-use crate::common::Server;
+use crate::common::{PATIENCE, Server};
 
 #[tokio::test]
 async fn a_message_arrives_live_and_counts_as_unread() {
@@ -76,7 +74,7 @@ async fn numbering_has_no_gaps_when_everyone_talks_at_once() {
     // before it connected can still come in late. Devices skip them, and so does this test.
     let mut events = Vec::new();
     while events.len() < 60 {
-        match on_ann.next(Duration::from_secs(8)).await {
+        match on_ann.next(PATIENCE).await {
             Some(ServerFrame::Event { chat_id, event, .. }) if chat_id == chat && event > start.last_event => {
                 events.push(event);
             }

@@ -35,6 +35,11 @@ impl Database {
             settings.data_dir = dir.join("postgres");
             settings.password = "hubbub".into();
             settings.temporary = false;
+        } else {
+            // Every test creates a database of its own, and nobody misses them after a power cut.
+            for safety in ["fsync", "synchronous_commit", "full_page_writes"] {
+                settings.configuration.insert(safety.into(), "off".into());
+            }
         }
 
         println!("Starting PostgreSQL (the first time downloads a few dozen MB)");

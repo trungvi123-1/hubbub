@@ -33,7 +33,7 @@ async fn ai_can_be_stopped_from_another_server() {
     let first = Server::start().await;
     let second = Server::on(first.database_url(), |_| {}).await;
     let ann = first.user("ann_1").await;
-    connect_ai(&ann, "cham").await;
+    connect_ai(&ann, "slow").await;
     let elsewhere = ann.through(&second);
     let mut phone = elsewhere.connect().await;
 

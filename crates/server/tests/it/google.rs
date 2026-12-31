@@ -305,7 +305,7 @@ async fn an_older_account_is_connected_while_signing_in() {
     assert!(browser.cookies.is_empty());
 
     assert_eq!(browser.google(&google, "", &ann()).await, "/?google=new");
-    let wrong = browser.ask(Method::POST, "/api/auth/login", login("sai", true)).await;
+    let wrong = browser.ask(Method::POST, "/api/auth/login", login("wrong", true)).await;
     assert_eq!(wrong.code(), (401, "bad_credentials".into()));
     browser.ask(Method::POST, "/api/auth/login", login(PASSWORD, true)).await.read::<Me>();
     assert_eq!(browser.logins().await.google, Some("ann.lee@example.com".into()));
@@ -362,7 +362,7 @@ async fn the_first_password_takes_a_look_at_google() {
     let login = json!({ "username": "ann_l", "password": "a-new-password-1" });
     Browser::new(&server).ask(Method::POST, "/api/auth/login", login).await.read::<Me>();
     // From now on it takes the old password, whatever Google says.
-    let again = json!({ "current": "sai", "new": "another-password-2" });
+    let again = json!({ "current": "wrong", "new": "another-password-2" });
     assert_eq!(browser.ask(Method::POST, "/api/me/password", again).await.status, 403);
     assert_eq!(browser.ask(Method::DELETE, "/api/me/google", Value::Null).await.status, 204);
 }

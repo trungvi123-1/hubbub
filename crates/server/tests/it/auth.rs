@@ -186,7 +186,7 @@ async fn changing_the_password_signs_out_other_devices() {
     let laptop = server.user("ann_1").await;
     let phone = server.login("ann_1").await;
     let change = |current: &str| json!({ "current": current, "new": "new-password-456" });
-    assert_eq!(laptop.fails(Method::POST, "/me/password", change("sai")).await.0, 403);
+    assert_eq!(laptop.fails(Method::POST, "/me/password", change("wrong")).await.0, 403);
     laptop.ok(Method::POST, "/me/password", change(PASSWORD)).await;
 
     assert_eq!(phone.fails(Method::GET, "/me", json!({})).await.0, 401);

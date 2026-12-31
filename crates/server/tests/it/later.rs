@@ -45,7 +45,8 @@ async fn arrives_when_its_time_has_come() {
     let chat = ann.direct(&lan).await;
     let (mut at_lan, mut at_laptop) = (lan.connect().await, laptop.connect().await);
 
-    let request = later("Good morning!", now() + 1_500);
+    // Time enough for all the questions that come before.
+    let request = later("Good morning!", now() + 5_000);
     let path = format!("/chats/{chat}/later");
     let planned: Later = ann.post(&path, &request).await;
     let again: Later = ann.post(&path, &request).await;

@@ -25,6 +25,10 @@ use tokio_tungstenite::{
 };
 
 pub const PASSWORD: &str = "mat-khau-dai-123";
+/// How long to wait for what has to come. Long, because many tests keep the machine busy at the same time.
+pub const PATIENCE: Duration = Duration::from_secs(30);
+/// How soon closed browsers hear about a message that nobody has read.
+pub const PUSH_AFTER: Duration = Duration::from_secs(1);
 
 fn admin_url() -> String {
     std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://hubbub@127.0.0.1:54329/postgres".into())
@@ -104,7 +108,7 @@ impl Server {
             calls: CallsConfig::default(),
             allow_private_network: true,
             anthropic_base_url: None,
-            push_after: Duration::from_millis(300),
+            push_after: PUSH_AFTER,
             unlimited: true,
         };
         change(&mut config);
@@ -117,7 +121,8 @@ impl Server {
         });
         let server =
             Self { url: format!("http://{address}"), _data: data, task, stop: Some(stop), database: None };
-        for _ in 0..400 {
+        let started = Instant::now();
+        while started.elapsed() < PATIENCE {
             if reqwest::get(format!("{}/readyz", server.url)).await.is_ok_and(|r| r.status().is_success()) {
                 return server;
             }
@@ -320,7 +325,7 @@ impl Socket {
     }
 
     pub async fn wait(&mut self, what: &str, matches: impl Fn(&ServerFrame) -> bool) -> ServerFrame {
-        while let Some(frame) = self.next(Duration::from_secs(8)).await {
+        while let Some(frame) = self.next(PATIENCE).await {
             if matches(&frame) {
                 return frame;
             }
@@ -351,7 +356,7 @@ impl Socket {
 
     pub async fn closed(&mut self) -> bool {
         loop {
-            match tokio::time::timeout(Duration::from_secs(8), self.stream.next()).await {
+            match tokio::time::timeout(PATIENCE, self.stream.next()).await {
                 Ok(None | Some(Err(_) | Ok(Ws::Close(_)))) => return true,
                 Ok(Some(Ok(_))) => {}
                 Err(_) => return false,

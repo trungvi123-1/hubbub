@@ -177,7 +177,7 @@ async fn cloud_bucket_with_direct_links() {
 #[tokio::test]
 async fn wrong_cloud_credentials_fail_cleanly() {
     let (mut config, _root) = s3(false).await;
-    config.secret_key = "sai".into();
+    config.secret_key = "wrong".into();
     let server = Server::with(|c| c.s3 = Some(config)).await;
     let ann = server.user("ann_1").await;
     let ticket = begin(&ann, FileKind::File, "a.txt", "text/plain", 3).await;

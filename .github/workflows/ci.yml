@@ -48,8 +48,12 @@ jobs:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      # Every test is a server with its own pool of connections.
-      - run: docker exec "${{ job.services.postgres.id }}" psql --username hubbub --command "alter system set max_connections = 300" && docker restart "${{ job.services.postgres.id }}"
+      # Every test is a server with its own database and its own pool of connections. Nobody misses them after a power cut.
+      - run: |
+          for setting in "max_connections = 300" "fsync = off" "synchronous_commit = off" "full_page_writes = off"; do
+            docker exec "${{ job.services.postgres.id }}" psql --username hubbub --command "alter system set $setting"
+          done
+          docker restart "${{ job.services.postgres.id }}"
       - run: cargo test --workspace --locked
         env:
           TEST_DATABASE_URL: postgres://hubbub:hubbub@localhost:5432/hubbub

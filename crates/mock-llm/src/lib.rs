@@ -101,6 +101,11 @@ fn compose(system: &str, last: &Value) -> String {
             _ => format!("Here is your widget:\n\n```html\n{WIDGET}```\n"),
         };
     }
+    if system.contains("a bot in the chat app Hubbub") {
+        // How much it has read says whether it was allowed to.
+        let lines = prompt.lines().filter(|line| line.starts_with("[#")).count();
+        return format!("Beep! {} ({lines} read)", prompt.lines().last().unwrap_or_default());
+    }
     if system.contains("You are answering a widget") {
         return format!("Pretend answer to: {}", prompt.lines().last().unwrap_or_default());
     }

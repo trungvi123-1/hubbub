@@ -15,7 +15,7 @@ use web_sys::{KeyboardEvent, ScrollLogicalPosition};
 use super::{
     bench::{Progress, Stage, Trial, Trouble, Wish, Writer},
     blanks::{Blanks, CommandName, KitTiles},
-    guide::Guide,
+    guide::{Guide, PLUGINS},
     plugins::{PermissionList, install, my_plugin},
 };
 use crate::{
@@ -193,6 +193,7 @@ pub fn Workshop(id: Option<Uuid>) -> impl IntoView {
     let save = move |_| {
         saving.set(true);
         let request = SavePlugin { source: source.get_untracked(), public: public.get_untracked() };
+        let draft = key.get_value();
         spawn_local(async move {
             let saved: api::Reply<PluginInfo> = match id {
                 Some(id) => api::put(&format!("/plugins/{id}"), &request).await,
@@ -201,7 +202,7 @@ pub fn Workshop(id: Option<Uuid>) -> impl IntoView {
             saving.set(false);
             match saved {
                 Ok(plugin) => {
-                    dom::forget(&key.get_value());
+                    dom::forget(&draft);
                     app.load_plugins();
                     app.go(Route::Plugins);
                     if plugin.manifest.permissions.is_empty() {
@@ -322,7 +323,7 @@ pub fn Workshop(id: Option<Uuid>) -> impl IntoView {
             <Show when=move || desk.get() != Desk::Choose fallback=choose>
                 <div class="workshop">
                     <div class="bench">{move || if desk.get() == Desk::Form { form().into_any() } else { free().into_any() }}</div>
-                    <Show when=move || reading.get() && desk.get() == Desk::Free><div class="bench"><Guide/></div></Show>
+                    <Show when=move || reading.get() && desk.get() == Desk::Free><div class="bench"><Guide source=PLUGINS/></div></Show>
                     <div class="bench" hidden=move || reading.get() && desk.get() == Desk::Free>
                         {move || manifest.get().map(|m| match m {
                             // The form says it in its own words.

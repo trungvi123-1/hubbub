@@ -40,6 +40,8 @@ const STYLES: &[&str] = &[
     "base.css",
     "controls.css",
     "shell.css",
+    "space.css",
+    "bots.css",
     "conversation.css",
     "composer.css",
     "call.css",

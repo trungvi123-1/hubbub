@@ -815,7 +815,7 @@ fn NewPassword(
         spawn_local(async move {
             match api::post::<()>("/me/password", &request).await {
                 Ok(()) => {
-                    on_close.run(true);
+                    on_close.try_run(true);
                     app.say(t!("Your new password works. Your other devices have been signed out"));
                 }
                 Err(error) => problem.set(Some(error.message)),

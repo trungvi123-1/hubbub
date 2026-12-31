@@ -685,6 +685,7 @@ mod tests {
             username: name.to_lowercase(),
             name: name.into(),
             avatar: None,
+            bot: false,
         };
         let chat = |peer, mine| SecretChat {
             id: Uuid::nil(),

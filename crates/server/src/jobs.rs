@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::{calls, files, later, presence, push, state::App};
+use crate::{bots, calls, files, later, presence, push, state::App};
 
 pub fn spawn(app: &App) {
     let beat = app.clone();
@@ -16,6 +16,8 @@ pub fn spawn(app: &App) {
             if let Err(error) = push::catch_up(&beat).await {
                 tracing::warn!(?error, "cannot send late notifications");
             }
+            // Usually there is nothing left. But a server may have stopped at the wrong moment.
+            bots::work::wake(&beat);
         }
     });
 
@@ -26,6 +28,10 @@ pub fn spawn(app: &App) {
             timer.tick().await;
             if let Err(error) = later::send_due(&later).await {
                 tracing::warn!(?error, "cannot send scheduled messages");
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+            if let Err(error) = bots::alarms::ring(&later).await {
+                tracing::warn!(?error, "bots cannot speak at their fixed times");
                 tokio::time::sleep(Duration::from_secs(10)).await;
             }
         }
@@ -60,6 +66,8 @@ async fn sweep(app: &App) {
         ("old events", "delete from chat_events where created_at < now() - interval '30 days'"),
         ("old activity", "delete from activity where created_at < now() - interval '90 days'"),
         ("old calls", "delete from calls where ended_at < now() - interval '1 day'"),
+        ("news no program fetched", "delete from bot_updates where created_at < now() - interval '1 day'"),
+        ("what bots have used", "delete from bot_usage where day < current_date - 90"),
     ] {
         match sqlx::query(sql).execute(&app.db).await {
             Ok(done) if done.rows_affected() > 0 => {

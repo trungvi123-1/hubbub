@@ -2,8 +2,9 @@ use std::{ops::Deref, sync::Arc};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use hubbub_protocol::Millis;
+use hubbub_protocol::{Millis, UserId};
 use sqlx::postgres::{PgPool, PgPoolOptions};
+use tokio::sync::broadcast;
 
 use crate::{
     ai::Runs, config::Config, hub::Hub, limiter::Limiter, outbound::Outbound, plugins::host::PluginHost,
@@ -25,6 +26,8 @@ pub struct Inner {
     pub ai: Runs,
     pub plugins: PluginHost,
     pub push: Signer,
+    /// Bots whose programs have something to fetch.
+    pub bot_news: broadcast::Sender<UserId>,
 }
 
 impl Deref for App {
@@ -54,6 +57,7 @@ impl App {
             outbound: Outbound::new(config.allow_private_network)?,
             ai: Runs::default(),
             plugins: PluginHost::new()?,
+            bot_news: broadcast::Sender::new(256),
             db,
             config,
         })))

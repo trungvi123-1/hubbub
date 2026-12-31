@@ -51,6 +51,11 @@ pub fn in_lang<T>(lang: Lang, write: impl FnOnce() -> T) -> T {
     READER.sync_scope(Reader { lang, utc_offset: 0 }, write)
 }
 
+/// Does something for a reader who has not called us.
+pub fn with<F: Future>(reader: Reader, work: F) -> impl Future<Output = F::Output> {
+    READER.scope(reader, work)
+}
+
 /// Keeps the current reader for work that goes on after the request.
 pub fn keep<F: Future>(work: F) -> impl Future<Output = F::Output> {
     READER.scope(current(), work)

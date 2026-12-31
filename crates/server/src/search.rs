@@ -8,7 +8,7 @@ use axum::{
 use chrono::NaiveDate;
 use hubbub_protocol::{
     ChatId,
-    chat::{ChatKind, Message, SearchHit},
+    chat::{Chat, ChatKind, Message, SearchHit},
     lang::{self, Lang},
     text::fold,
 };
@@ -133,14 +133,19 @@ async fn search(
     .fetch_all(&app.db)
     .await?;
 
-    let chats = chats::load_chats(&app.db, auth.user, None).await?;
+    let chats = chats::load_chats(&app.db, auth.user, chats::Which::All).await?;
+    let find = |id| chats.iter().find(|c| c.id == id);
+    let title = |chat: &Chat| match chat.space.and_then(|s| find(s.id)) {
+        Some(space) => format!("{} ({})", chat.title, space.title),
+        None => chat.title.clone(),
+    };
     Ok(Json(
         rows.into_iter()
             .map(Message::from)
             .map(|message| {
-                let chat = chats.iter().find(|c| c.id == message.chat_id);
+                let chat = find(message.chat_id);
                 SearchHit {
-                    chat_title: chat.map(|c| c.title.clone()).unwrap_or_default(),
+                    chat_title: chat.map(title).unwrap_or_default(),
                     chat_kind: chat.map_or(ChatKind::Direct, |c| c.kind),
                     message,
                 }

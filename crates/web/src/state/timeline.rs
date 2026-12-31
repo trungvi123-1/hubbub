@@ -207,7 +207,13 @@ mod tests {
     use super::*;
 
     fn said(seq: i64, who: u128, minute: i64) -> Message {
-        let user = UserBrief { id: Uuid::from_u128(who), username: "u".into(), name: "U".into(), avatar: None };
+        let user = UserBrief {
+            id: Uuid::from_u128(who),
+            username: "u".into(),
+            name: "U".into(),
+            avatar: None,
+            bot: false,
+        };
         serde_json::from_value(serde_json::json!({
             "id": Uuid::from_u128(1000 + seq as u128), "chat_id": Uuid::nil(), "seq": seq, "kind": "text",
             "sender": user, "body": format!("message {seq}"), "edited_at": null, "created_at": minute * 60_000,

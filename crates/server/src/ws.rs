@@ -25,7 +25,7 @@ use crate::{
     hub::{Connection, Outgoing},
     limiter, presence,
     state::{App, millis},
-    users,
+    users, web,
 };
 
 const PING_EVERY: Duration = Duration::from_secs(25);
@@ -48,7 +48,7 @@ async fn serve(app: App, auth: Auth, mut socket: WebSocket) {
         presence::online(&app, auth.user).await;
     }
 
-    let ready = ServerFrame::Ready { user_id: auth.user, server_time: millis(Utc::now()) };
+    let ready = ServerFrame::Ready { user_id: auth.user, server_time: millis(Utc::now()), app: web::version() };
     if send(&mut socket, &ready).await {
         let mut ping = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
         let mut heard = Instant::now();

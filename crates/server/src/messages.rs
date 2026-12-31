@@ -26,7 +26,7 @@ use sqlx::{FromRow, PgConnection, PgExecutor, types::Json as Sql};
 use crate::{
     activity, ai,
     auth::Auth,
-    bus,
+    bots, bus,
     chats::Access,
     error::{ApiError, ApiResult, Json},
     files, limiter,
@@ -56,7 +56,7 @@ macro_rules! select_messages {
                     m.forwarded_from, m.via, m.card, m.system, m.pinned_at is not null as pinned,
                     m.deleted_at is not null as deleted, m.edited_at, m.created_at, m.client_id,
                     u.id as sender_id, u.username as sender_username, u.display_name as sender_name,
-                    u.avatar_id as sender_avatar,
+                    u.avatar_id as sender_avatar, u.is_bot as sender_bot,
                     r.id as reply_id, r.seq as reply_seq, r.body as reply_body,
                     case when r.card is not null then coalesce(r.card ->> 'title', r.via ->> 'name') end as reply_card,
                     r.deleted_at is not null as reply_deleted, r.kind as reply_kind,
@@ -106,6 +106,7 @@ pub struct MessageRow {
     sender_username: Option<String>,
     sender_name: Option<String>,
     sender_avatar: Option<FileId>,
+    sender_bot: Option<bool>,
     reply_id: Option<MessageId>,
     reply_seq: Option<i64>,
     reply_body: Option<String>,
@@ -122,7 +123,8 @@ impl From<MessageRow> for Message {
     fn from(row: MessageRow) -> Self {
         let sender = match (row.sender_id, row.sender_username, row.sender_name) {
             (Some(id), Some(username), Some(name)) => {
-                Some(UserBrief { id, username, name, avatar: row.sender_avatar })
+                let bot = row.sender_bot.unwrap_or_default();
+                Some(UserBrief { id, username, name, avatar: row.sender_avatar, bot })
             }
             _ => None,
         };
@@ -292,7 +294,8 @@ async fn readers(
     let rows: Vec<(UserId, String, String, Option<FileId>)> = sqlx::query_as(
         "select u.id, u.username, u.display_name, u.avatar_id
          from chat_members m join users u on u.id = m.user_id
-         where m.chat_id = $1 and m.user_id <> $2 and m.last_read_seq >= $3 order by u.search_text",
+         where m.chat_id = $1 and m.user_id <> $2 and m.last_read_seq >= $3 and not m.bot
+         order by u.search_text",
     )
     .bind(message.chat_id)
     .bind(auth.user)
@@ -300,7 +303,9 @@ async fn readers(
     .fetch_all(&app.db)
     .await?;
     Ok(Json(
-        rows.into_iter().map(|(id, username, name, avatar)| UserBrief { id, username, name, avatar }).collect(),
+        rows.into_iter()
+            .map(|(id, username, name, avatar)| UserBrief { id, username, name, avatar, bot: false })
+            .collect(),
     ))
 }
 
@@ -321,7 +326,7 @@ async fn pins(State(app): State<App>, auth: Auth, Path(chat): Path<ChatId>) -> A
     Ok(Json(rows.into_iter().map(Message::from).collect()))
 }
 
-// ---- Ghi ----
+// ---- Writing ----
 
 /// A message about to be written. Every source (people, AI, plugins, the system) goes through here.
 #[derive(Default)]
@@ -427,6 +432,7 @@ pub async fn insert(conn: &mut PgConnection, draft: Draft) -> ApiResult<Message>
         notify(conn, &message, sender).await?;
         if kind != MessageKind::System {
             sqlx::query("insert into push_queue (message_id) values ($1)").bind(id).execute(&mut *conn).await?;
+            bots::work::hear(conn, &message).await?;
         }
     }
     let event = ChatEvent::MessageNew { message: Box::new(message.clone()), thread };
@@ -443,7 +449,7 @@ async fn notify(conn: &mut PgConnection, message: &Message, sender: UserId) -> A
     } else {
         sqlx::query_scalar(
             "select u.id from users u join chat_members m on m.user_id = u.id and m.chat_id = $1
-             where u.username = any($2) and u.id <> $3",
+             where u.username = any($2) and u.id <> $3 and not u.is_bot",
         )
         .bind(message.chat_id)
         .bind(&names)
@@ -457,7 +463,7 @@ async fn notify(conn: &mut PgConnection, message: &Message, sender: UserId) -> A
         let followers: Vec<UserId> = sqlx::query_scalar(
             "select distinct x.sender_id from messages x
              join chat_members m on m.user_id = x.sender_id and m.chat_id = x.chat_id
-             where (x.id = $1 or x.thread_root = $1) and x.sender_id <> $2 and x.sender_id <> all($3)",
+             where (x.id = $1 or x.thread_root = $1) and x.sender_id <> $2 and x.sender_id <> all($3) and not m.bot",
         )
         .bind(root)
         .bind(sender)

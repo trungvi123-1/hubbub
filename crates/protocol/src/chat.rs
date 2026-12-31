@@ -20,6 +20,8 @@ pub enum ChatKind {
     Group,
     /// Broadcast channel: only admins post, everyone replies in threads.
     Channel,
+    /// Groups inside a group: it holds groups and channels, and nobody writes in the space itself.
+    Space,
 }
 
 impl ChatKind {
@@ -30,6 +32,7 @@ impl ChatKind {
             Self::Direct => "direct",
             Self::Group => "group",
             Self::Channel => "channel",
+            Self::Space => "space",
         }
     }
 
@@ -40,13 +43,14 @@ impl ChatKind {
             "direct" => Self::Direct,
             "group" => Self::Group,
             "channel" => Self::Channel,
+            "space" => Self::Space,
             _ => return None,
         })
     }
 
     /// Has members and admins.
     pub fn is_community(self) -> bool {
-        matches!(self, Self::Group | Self::Channel)
+        matches!(self, Self::Group | Self::Channel | Self::Space)
     }
 }
 
@@ -112,7 +116,35 @@ pub struct Chat {
     /// Whether admins let members' AI, plugins and widgets read messages here.
     pub ai_allowed: bool,
     pub can_post: bool,
+    /// There are bots here, so there may be more commands than those of Hubbub and of my plugins.
+    #[serde(default)]
+    pub bots: bool,
+    /// Set for the channels inside a space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<InSpace>,
+    /// The headings of a space, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
     pub created_at: Millis,
+}
+
+/// Where a channel stands in its space.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InSpace {
+    pub id: ChatId,
+    /// The heading above it. Channels without one come first.
+    pub section: Option<Uuid>,
+    pub position: i32,
+    /// Only for the people who were added to it, and for the owner of the space. Everyone in the space is in all the
+    /// others.
+    pub private: bool,
+}
+
+/// A heading in the list of a space.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Section {
+    pub id: Uuid,
+    pub title: String,
 }
 
 impl Chat {
@@ -366,6 +398,11 @@ pub enum SystemNote {
         by: String,
         title: String,
     },
+    /// This group became the first channel of a space.
+    Moved {
+        by: String,
+        space: String,
+    },
     Pinned {
         by: String,
     },
@@ -389,6 +426,7 @@ impl SystemNote {
             Self::Left { name } => t!("{name} left", name),
             Self::Removed { by, name } => t!("{by} removed {name}", by, name),
             Self::Renamed { by, title } => t!("{by} changed the name to “{title}”", by, title),
+            Self::Moved { by, space } => t!("{by} made this a channel in {space}", by, space),
             Self::Pinned { by } => t!("{by} pinned a message", by),
             Self::AiAllowed { by, allowed: true } => {
                 t!("{by} let members’ AI, plugins and widgets read this chat", by)
@@ -416,6 +454,57 @@ pub struct CreateChat {
     pub handle: Option<String>,
     #[serde(default)]
     pub members: Vec<UserId>,
+    /// Makes it a channel of this space.
+    #[serde(default)]
+    pub space: Option<ChatId>,
+    /// The heading to put it under.
+    #[serde(default)]
+    pub section: Option<Uuid>,
+    /// Only for `members`, not for everyone in the space.
+    #[serde(default)]
+    pub private: bool,
+    /// What a new space starts with.
+    #[serde(default)]
+    pub channels: Vec<FirstChannel>,
+}
+
+impl CreateChat {
+    /// Everything else is empty.
+    pub fn new(kind: ChatKind) -> Self {
+        Self {
+            kind,
+            title: String::new(),
+            about: String::new(),
+            handle: None,
+            members: Vec::new(),
+            space: None,
+            section: None,
+            private: false,
+            channels: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FirstChannel {
+    pub kind: ChatKind,
+    pub title: String,
+    /// The heading above it, empty for none.
+    #[serde(default)]
+    pub section: String,
+}
+
+/// The list of a space the way an admin wants it, from top to bottom.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ArrangeSpace {
+    pub sections: Vec<Section>,
+    pub channels: Vec<Arranged>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Arranged {
+    pub id: ChatId,
+    pub section: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

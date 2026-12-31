@@ -17,8 +17,9 @@ use sqlx::{FromRow, PgConnection, postgres::PgListener, types::Json};
 use tokio::sync::oneshot;
 
 use crate::{
-    push,
+    bots, push,
     state::{App, millis},
+    web,
 };
 
 const CHANNEL: &str = "hubbub";
@@ -48,6 +49,12 @@ pub enum Note {
     StopAi {
         run: Uuid,
         user: UserId,
+    },
+    /// Some bot has something in its inbox.
+    Bots,
+    /// The program behind this bot has something to fetch.
+    BotNews {
+        bot: UserId,
     },
     /// Too big for a note; the content waits in the `bus_parcels` table.
     Parcel {
@@ -130,9 +137,10 @@ async fn listen_once(app: &App, ready: &mut Option<oneshot::Sender<()>>) -> Resu
             let _ = ready.send(());
         }
         // Some events may have been missed meanwhile, so ask every device to catch up.
-        None => app
-            .hub
-            .send_to_everyone(|user_id| ServerFrame::Ready { user_id, server_time: millis(chrono::Utc::now()) }),
+        None => {
+            let (server_time, version) = (millis(chrono::Utc::now()), web::version());
+            app.hub.send_to_everyone(|user_id| ServerFrame::Ready { user_id, server_time, app: version.clone() });
+        }
     }
     while let Some(notification) = listener.try_recv().await? {
         if let Err(error) = deliver(app, notification.payload()).await {
@@ -225,6 +233,9 @@ async fn deliver(app: &App, payload: &str) -> Result<()> {
         }
         Note::Kick { session } => app.hub.kick(session),
         Note::StopAi { run, user } => app.ai.stop(run, user),
+        Note::Bots => bots::work::wake(app),
+        // Nobody here may be waiting for it.
+        Note::BotNews { bot } => drop(app.bot_news.send(bot)),
         Note::Parcel { .. } => bail!("a parcel inside a parcel"),
     }
     Ok(())

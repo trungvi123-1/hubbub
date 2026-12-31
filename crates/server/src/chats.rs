@@ -13,8 +13,8 @@ use chrono::{DateTime, Utc};
 use hubbub_protocol::{
     ChatId, FileId, MessageId, UserId, Uuid,
     chat::{
-        AddMembers, Chat, ChatCard, ChatKind, CreateChat, Invite, MarkRead, Member, MessagePreview, Role, SetRole,
-        SystemNote, UpdateChat, UpdateMembership,
+        AddMembers, Chat, ChatCard, ChatKind, CreateChat, InSpace, Invite, MarkRead, Member, MessagePreview, Role,
+        Section, SetRole, SystemNote, UpdateChat, UpdateMembership,
     },
     event::{ChatEvent, MissedEvent, ServerFrame, SyncRequest, SyncResponse},
     limits,
@@ -26,11 +26,13 @@ use sqlx::{FromRow, PgConnection, PgExecutor, types::Json as Sql};
 
 use crate::{
     auth::Auth,
+    bots,
     bus::{self, Note},
     calls,
     error::{ApiError, ApiResult, Json},
     files, limiter,
     messages::{self, Draft},
+    spaces,
     state::{App, millis},
     users::{self, UserRow, like_escape, user_columns},
 };
@@ -65,12 +67,26 @@ pub struct Access {
     pub title: String,
     pub ai_allowed: bool,
     pub member_count: i32,
+    /// The space it belongs to.
+    pub space: Option<ChatId>,
+    /// Not everyone in the space is in it.
+    pub private: bool,
 }
 
 impl Access {
     pub async fn load(db: impl PgExecutor<'_>, chat: ChatId, user: UserId) -> ApiResult<Self> {
-        let row: Option<(String, String, String, bool, i32)> = sqlx::query_as(
-            "select c.kind, m.role, c.title, c.ai_allowed, c.member_count
+        #[derive(FromRow)]
+        struct Row {
+            kind: String,
+            role: String,
+            title: String,
+            ai_allowed: bool,
+            member_count: i32,
+            space_id: Option<ChatId>,
+            private: bool,
+        }
+        let row: Option<Row> = sqlx::query_as(
+            "select c.kind, m.role, c.title, c.ai_allowed, c.member_count, c.space_id, c.private
              from chat_members m join chats c on c.id = m.chat_id
              where m.chat_id = $1 and m.user_id = $2",
         )
@@ -79,21 +95,27 @@ impl Access {
         .fetch_optional(db)
         .await?;
         // Outsiders get "not found", so they cannot tell that the chat exists.
-        let (kind, role, title, ai_allowed, member_count) =
-            row.ok_or_else(|| ApiError::not_found(t!("This chat was not found")))?;
-        Ok(Self { chat, kind: parse_kind(&kind)?, role: parse_role(&role)?, title, ai_allowed, member_count })
-    }
-
-    /// In a crowd, the comings and goings would bury what people say.
-    fn tells_who_comes(&self) -> bool {
-        self.kind == ChatKind::Group && self.member_count <= limits::CROWD
+        let row = row.ok_or_else(|| ApiError::not_found(t!("This chat was not found")))?;
+        Ok(Self {
+            chat,
+            kind: parse_kind(&row.kind)?,
+            role: parse_role(&row.role)?,
+            title: row.title,
+            ai_allowed: row.ai_allowed,
+            member_count: row.member_count,
+            space: row.space_id,
+            private: row.private,
+        })
     }
 
     pub fn can_post(&self) -> bool {
-        self.kind != ChatKind::Channel || self.role.can_manage()
+        may_post(self.kind, self.role)
     }
 
     pub fn require_post(&self, in_thread: bool) -> ApiResult<()> {
+        if self.kind == ChatKind::Space {
+            return Err(ApiError::invalid(t!("Write in one of the channels of this space")));
+        }
         if self.can_post() || in_thread {
             return Ok(());
         }
@@ -115,6 +137,14 @@ impl Access {
     }
 }
 
+fn may_post(kind: ChatKind, role: Role) -> bool {
+    match kind {
+        ChatKind::Space => false,
+        ChatKind::Channel => role.can_manage(),
+        _ => true,
+    }
+}
+
 fn parse_kind(s: &str) -> ApiResult<ChatKind> {
     ChatKind::parse(s).ok_or_else(|| anyhow::anyhow!("unknown kind of chat: {s}").into())
 }
@@ -123,7 +153,7 @@ fn parse_role(s: &str) -> ApiResult<Role> {
     Role::parse(s).ok_or_else(|| anyhow::anyhow!("unknown role: {s}").into())
 }
 
-async fn name_of(conn: &mut PgConnection, user: UserId) -> ApiResult<String> {
+pub async fn name_of(conn: &mut PgConnection, user: UserId) -> ApiResult<String> {
     Ok(sqlx::query_scalar("select display_name from users where id = $1").bind(user).fetch_one(conn).await?)
 }
 
@@ -142,6 +172,11 @@ struct ChatRow {
     last_seq: i64,
     last_event: i64,
     created_at: DateTime<Utc>,
+    space_id: Option<ChatId>,
+    private: bool,
+    section: Option<Uuid>,
+    position: i32,
+    sections: Sql<Vec<Section>>,
     role: String,
     last_read_seq: i64,
     muted: bool,
@@ -150,6 +185,7 @@ struct ChatRow {
     unread: i64,
     mentions: i64,
     peers_read_seq: i64,
+    bots: bool,
     peer_id: Option<UserId>,
     peer_username: Option<String>,
     peer_name: Option<String>,
@@ -157,6 +193,7 @@ struct ChatRow {
     peer_avatar: Option<FileId>,
     peer_seen: Option<DateTime<Utc>>,
     peer_online: Option<bool>,
+    peer_bot: Option<bool>,
     last_id: Option<MessageId>,
     last_message_seq: Option<i64>,
     last_body: Option<String>,
@@ -168,6 +205,7 @@ struct ChatRow {
     last_sender_username: Option<String>,
     last_sender_name: Option<String>,
     last_sender_avatar: Option<FileId>,
+    last_sender_bot: Option<bool>,
 }
 
 impl ChatRow {
@@ -183,6 +221,7 @@ impl ChatRow {
                 avatar: self.peer_avatar,
                 online: self.peer_online.unwrap_or_default(),
                 last_seen: self.peer_seen.map(millis),
+                bot: self.peer_bot.unwrap_or_default(),
             }),
             _ => None,
         };
@@ -192,7 +231,7 @@ impl ChatRow {
             ChatKind::Direct => {
                 peer.as_ref().map_or_else(|| t!("Deleted account").to_owned(), |p| p.display_name.clone())
             }
-            ChatKind::Group | ChatKind::Channel => self.title,
+            ChatKind::Group | ChatKind::Channel | ChatKind::Space => self.title,
         };
         let last_message = match (self.last_id, self.last_message_seq, self.last_at) {
             (Some(id), Some(seq), Some(at)) => Some(MessagePreview {
@@ -200,7 +239,8 @@ impl ChatRow {
                 seq,
                 sender: match (self.last_sender_id, self.last_sender_username, self.last_sender_name) {
                     (Some(id), Some(username), Some(name)) => {
-                        Some(UserBrief { id, username, name, avatar: self.last_sender_avatar })
+                        let bot = self.last_sender_bot.unwrap_or_default();
+                        Some(UserBrief { id, username, name, avatar: self.last_sender_avatar, bot })
                     }
                     _ => None,
                 },
@@ -226,6 +266,7 @@ impl ChatRow {
             member_count: self.member_count,
             last_seq: self.last_seq,
             last_event: self.last_event,
+            bots: self.bots,
             last_message,
             read_seq: self.last_read_seq,
             peers_read_seq: self.peers_read_seq,
@@ -235,17 +276,37 @@ impl ChatRow {
             pinned: self.pinned,
             archived: self.archived,
             ai_allowed: self.ai_allowed,
-            can_post: kind != ChatKind::Channel || role.can_manage(),
+            can_post: may_post(kind, role),
+            space: self.space_id.map(|id| InSpace {
+                id,
+                section: self.section,
+                position: self.position,
+                private: self.private,
+            }),
+            sections: self.sections.0,
             created_at: millis(self.created_at),
         })
     }
 }
 
-/// Every chat of a person, or just the one in `only`.
-pub async fn load_chats(db: impl PgExecutor<'_>, user: UserId, only: Option<ChatId>) -> ApiResult<Vec<Chat>> {
+/// Which of my chats to load.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    All,
+    One(ChatId),
+    /// A space and its channels.
+    In(ChatId),
+}
+
+pub async fn load_chats(db: impl PgExecutor<'_>, user: UserId, which: Which) -> ApiResult<Vec<Chat>> {
+    let (only, space) = match which {
+        Which::All => (None, None),
+        Which::One(chat) => (Some(chat), None),
+        Which::In(space) => (None, Some(space)),
+    };
     let rows: Vec<ChatRow> = sqlx::query_as(
         "select c.id, c.kind, c.title, c.about, c.handle, c.avatar_id, c.ai_allowed, c.member_count,
-                c.last_seq, c.last_event, c.created_at,
+                c.last_seq, c.last_event, c.created_at, c.space_id, c.private, c.section, c.position, c.sections,
                 m.role, m.last_read_seq, m.muted, m.pinned, m.archived,
                 (select count(*) from (
                     select 1 from messages x
@@ -256,16 +317,19 @@ pub async fn load_chats(db: impl PgExecutor<'_>, user: UserId, only: Option<Chat
                  where a.user_id = $1 and a.chat_id = c.id and a.read_at is null and a.kind = 'mention') as mentions,
                 case when c.member_count > $3 then 0
                      else coalesce((select max(o.last_read_seq) from chat_members o
-                                    where o.chat_id = c.id and o.user_id <> $1), 0) end as peers_read_seq,
+                                    where o.chat_id = c.id and o.user_id <> $1
+                                      and (not o.bot or c.kind = 'direct')), 0) end as peers_read_seq,
+                exists (select 1 from chat_members b where b.chat_id = c.id and b.bot) as bots,
                 p.id as peer_id, p.username as peer_username, p.display_name as peer_name, p.bio as peer_bio,
                 p.avatar_id as peer_avatar, p.last_seen_at as peer_seen, p.online_until > now() as peer_online,
+                p.is_bot as peer_bot,
                 l.id as last_id, l.seq as last_message_seq, l.body as last_body,
                 case when l.card is not null then coalesce(l.card ->> 'title', l.via ->> 'name') end as last_card,
                 l.system as last_system, l.created_at as last_at,
                 (select f.kind || ':' || f.name from message_files mf join files f on f.id = mf.file_id
                  where mf.message_id = l.id order by mf.position limit 1) as last_file,
                 s.id as last_sender_id, s.username as last_sender_username, s.display_name as last_sender_name,
-                s.avatar_id as last_sender_avatar
+                s.avatar_id as last_sender_avatar, s.is_bot as last_sender_bot
          from chat_members m
          join chats c on c.id = m.chat_id
          left join lateral (
@@ -277,6 +341,7 @@ pub async fn load_chats(db: impl PgExecutor<'_>, user: UserId, only: Option<Chat
             order by x.seq desc limit 1) l on true
          left join users s on s.id = l.sender_id
          where m.user_id = $1 and ($2::uuid is null or c.id = $2)
+           and ($4::uuid is null or c.space_id = $4 or c.id = $4)
            -- Someone opened a chat with me but has not written yet: do not show it.
            and ($2::uuid is not null or c.kind <> 'direct' or c.last_seq > 0 or c.created_by = $1)
          order by m.pinned desc, c.last_message_at desc",
@@ -284,21 +349,45 @@ pub async fn load_chats(db: impl PgExecutor<'_>, user: UserId, only: Option<Chat
     .bind(user)
     .bind(only)
     .bind(limits::CROWD)
+    .bind(space)
     .fetch_all(db)
     .await?;
     rows.into_iter().map(ChatRow::into_chat).collect()
 }
 
 pub async fn load_chat(db: impl PgExecutor<'_>, user: UserId, chat: ChatId) -> ApiResult<Chat> {
-    load_chats(db, user, Some(chat)).await?.pop().ok_or_else(|| ApiError::not_found(t!("This chat was not found")))
+    load_chats(db, user, Which::One(chat))
+        .await?
+        .pop()
+        .ok_or_else(|| ApiError::not_found(t!("This chat was not found")))
 }
 
-async fn list(State(app): State<App>, auth: Auth) -> ApiResult<Json<Vec<Chat>>> {
-    load_chats(&app.db, auth.user, None).await.map(Json)
+#[derive(Deserialize)]
+struct ListQuery {
+    space: Option<ChatId>,
+    /// Spaces are only listed for those who ask. Nobody can write in them, and older apps do not know what they are.
+    #[serde(default)]
+    spaces: bool,
+}
+
+async fn list(State(app): State<App>, auth: Auth, Query(query): Query<ListQuery>) -> ApiResult<Json<Vec<Chat>>> {
+    let which = query.space.map_or(Which::All, Which::In);
+    let mut chats = load_chats(&app.db, auth.user, which).await?;
+    if !query.spaces && query.space.is_none() {
+        chats.retain(|chat| chat.kind != ChatKind::Space);
+    }
+    Ok(Json(chats.into_iter().map(|chat| as_seen_by(&auth, chat)).collect()))
 }
 
 async fn one(State(app): State<App>, auth: Auth, Path(id): Path<ChatId>) -> ApiResult<Json<Chat>> {
-    load_chat(&app.db, auth.user, id).await.map(Json)
+    let chat = load_chat(&app.db, auth.user, id).await?;
+    Ok(Json(as_seen_by(&auth, chat)))
+}
+
+/// Programs do not get to read the last message where nothing but people may read along.
+fn as_seen_by(auth: &Auth, chat: Chat) -> Chat {
+    let last_message = chat.last_message.filter(|_| chat.ai_allowed || !auth.is_program());
+    Chat { last_message, ..chat }
 }
 
 // ---- Creating ----
@@ -306,7 +395,7 @@ async fn one(State(app): State<App>, auth: Auth, Path(id): Path<ChatId>) -> ApiR
 /// The two chats everyone starts with: Saved messages and My assistant.
 pub async fn create_personal(conn: &mut PgConnection, user: UserId) -> ApiResult<()> {
     for kind in [ChatKind::Saved, ChatKind::Assistant] {
-        insert_chat(conn, kind, "", "", None, user, None).await?;
+        insert_chat(conn, kind, "", "", None, user).await?;
     }
     Ok(())
 }
@@ -318,12 +407,11 @@ async fn insert_chat(
     about: &str,
     handle: Option<&str>,
     owner: UserId,
-    avatar: Option<FileId>,
 ) -> ApiResult<ChatId> {
     let id = Uuid::now_v7();
     sqlx::query(
-        "insert into chats (id, kind, title, about, handle, created_by, avatar_id, member_count)
-         values ($1, $2, $3, $4, $5, $6, $7, 1)",
+        "insert into chats (id, kind, title, about, handle, created_by, member_count)
+         values ($1, $2, $3, $4, $5, $6, 1)",
     )
     .bind(id)
     .bind(kind.as_str())
@@ -331,7 +419,6 @@ async fn insert_chat(
     .bind(about)
     .bind(handle)
     .bind(owner)
-    .bind(avatar)
     .execute(&mut *conn)
     .await
     .map_err(handle_taken)?;
@@ -350,7 +437,7 @@ fn handle_taken(error: sqlx::Error) -> ApiError {
     error.into()
 }
 
-fn clean_title(title: &str) -> ApiResult<String> {
+pub fn clean_title(title: &str) -> ApiResult<String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() || title.chars().count() > limits::TITLE_MAX {
         return Err(ApiError::invalid(t!("The name needs 1 to {max} characters", max = limits::TITLE_MAX)));
@@ -384,7 +471,7 @@ fn clean_handle(handle: &str) -> ApiResult<Option<String>> {
 }
 
 async fn create(State(app): State<App>, auth: Auth, Json(req): Json<CreateChat>) -> ApiResult<Json<Chat>> {
-    if !req.kind.is_community() {
+    if !req.kind.is_community() || (req.kind == ChatKind::Space && req.space.is_some()) {
         return Err(ApiError::invalid(t!("You can create groups and channels")));
     }
     app.limiter.check(limiter::CREATE, auth.user)?;
@@ -395,11 +482,28 @@ async fn create(State(app): State<App>, auth: Auth, Json(req): Json<CreateChat>)
     let about = clean_about(&req.about)?;
     let handle = req.handle.as_deref().map(clean_handle).transpose()?.flatten();
 
+    if let Some(space) = req.space {
+        let new = spaces::NewChannel {
+            kind: req.kind,
+            title: &title,
+            about: &about,
+            section: req.section,
+            private: req.private.then_some(&req.members),
+        };
+        let chat = spaces::add_channel(&app, auth.user, space, new).await?;
+        return load_chat(&app.db, auth.user, chat).await.map(Json);
+    }
+
     let mut tx = app.db.begin().await?;
-    let chat = insert_chat(&mut tx, req.kind, &title, &about, handle.as_deref(), auth.user, None).await?;
-    let by = name_of(&mut tx, auth.user).await?;
-    messages::insert(&mut tx, Draft::system(chat, SystemNote::Created { by })).await?;
-    add_people(&mut tx, chat, &req.members).await?;
+    bots::check_guests(&mut tx, auth.user, &req.members).await?;
+    let chat = insert_chat(&mut tx, req.kind, &title, &about, handle.as_deref(), auth.user).await?;
+    if req.kind == ChatKind::Space {
+        spaces::furnish(&mut tx, chat, auth.user, &req.channels).await?;
+    } else {
+        let by = name_of(&mut tx, auth.user).await?;
+        messages::insert(&mut tx, Draft::system(chat, SystemNote::Created { by })).await?;
+    }
+    add_people(&mut tx, chat, req.kind, &req.members).await?;
     tx.commit().await?;
     load_chat(&app.db, auth.user, chat).await.map(Json)
 }
@@ -416,7 +520,10 @@ async fn open_direct(State(app): State<App>, auth: Auth, Path(peer): Path<UserId
         return load_chat(&app.db, auth.user, saved).await.map(Json);
     }
     app.limiter.check(limiter::CREATE, auth.user)?;
-    users::load_user(&app, peer).await?;
+    let other = users::load_user(&app, peer).await?;
+    if other.bot && !bots::may_talk(&app, auth.user, peer).await? {
+        return Err(ApiError::forbidden(t!("Only the owner of this bot can write to it")));
+    }
 
     let (low, high) = (auth.user.min(peer), auth.user.max(peer));
     let key = format!("{low}:{high}");
@@ -433,12 +540,17 @@ async fn open_direct(State(app): State<App>, auth: Auth, Path(peer): Path<UserId
     .await?;
     let chat = match created {
         Some(chat) => {
-            sqlx::query("insert into chat_members (chat_id, user_id) values ($1, $2), ($1, $3)")
+            sqlx::query("insert into chat_members (chat_id, user_id, bot) values ($1, $2, false), ($1, $3, $4)")
                 .bind(chat)
                 .bind(auth.user)
                 .bind(peer)
+                .bind(other.bot)
                 .execute(&mut *tx)
                 .await?;
+            // A bot says hello first.
+            if other.bot {
+                bots::work::greet(&mut tx, chat, &[auth.user]).await?;
+            }
             chat
         }
         None => {
@@ -466,6 +578,9 @@ async fn update(
     let title = req.title.as_deref().map(clean_title).transpose()?;
     let about = req.about.as_deref().map(clean_about).transpose()?;
     let handle = req.handle.as_deref().map(clean_handle).transpose()?;
+    if access.space.is_some() && handle.as_ref().is_some_and(Option::is_some) {
+        return Err(ApiError::invalid(t!("The space can have a public name, its channels cannot")));
+    }
     if let Some(avatar) = req.avatar {
         files::own_avatar(&app, auth.user, avatar).await?;
     }
@@ -489,11 +604,15 @@ async fn update(
     .map_err(handle_taken)?;
 
     let by = name_of(&mut tx, auth.user).await?;
-    if let Some(title) = title.filter(|t| *t != access.title) {
+    if let Some(title) = title.filter(|t| *t != access.title && access.kind != ChatKind::Space) {
         messages::insert(&mut tx, Draft::system(id, SystemNote::Renamed { by: by.clone(), title })).await?;
     }
-    if let Some(allowed) = req.ai_allowed.filter(|a| *a != access.ai_allowed) {
-        messages::insert(&mut tx, Draft::system(id, SystemNote::AiAllowed { by, allowed })).await?;
+    match req.ai_allowed {
+        Some(allowed) if access.kind == ChatKind::Space => spaces::allow_ai(&mut tx, id, &by, allowed).await?,
+        Some(allowed) if allowed != access.ai_allowed => {
+            messages::insert(&mut tx, Draft::system(id, SystemNote::AiAllowed { by, allowed })).await?;
+        }
+        _ => {}
     }
     bus::append(&mut tx, id, &ChatEvent::ChatUpdated, &[]).await?;
     tx.commit().await?;
@@ -503,7 +622,9 @@ async fn update(
 async fn destroy(State(app): State<App>, auth: Auth, Path(id): Path<ChatId>) -> ApiResult<StatusCode> {
     let access = Access::load(&app.db, id, auth.user).await?;
     access.require_community()?;
-    if access.role != Role::Owner {
+    if access.space.is_some() {
+        access.require_manager()?;
+    } else if access.role != Role::Owner {
         return Err(ApiError::forbidden(t!("Only the owner can delete the chat")));
     }
     let mut tx = app.db.begin().await?;
@@ -586,18 +707,21 @@ async fn mark_read(
 // ---- Members ----
 
 /// Adds one person. Returns how many there are now, or nothing when they are already in.
-async fn add_member(conn: &mut PgConnection, chat: ChatId, user: UserId) -> ApiResult<Option<i32>> {
-    // Newcomers do not start with a thousand unread messages.
-    let joined: Option<DateTime<Utc>> = sqlx::query_scalar(
-        "insert into chat_members (chat_id, user_id, last_read_seq)
-         select $1, u.id, c.last_seq from users u, chats c where u.id = $2 and c.id = $1
-         on conflict do nothing returning joined_at",
+pub async fn add_member(conn: &mut PgConnection, chat: ChatId, user: UserId) -> ApiResult<Option<i32>> {
+    // Newcomers do not start with a thousand unread messages. In a channel they have the role they have in its space.
+    let joined: Option<(String, DateTime<Utc>)> = sqlx::query_as(
+        "insert into chat_members (chat_id, user_id, last_read_seq, bot, role)
+         select $1, u.id, c.last_seq, u.is_bot,
+                coalesce((select s.role from chat_members s where s.chat_id = c.space_id and s.user_id = u.id),
+                         'member')
+         from users u, chats c where u.id = $2 and c.id = $1
+         on conflict do nothing returning role, joined_at",
     )
     .bind(chat)
     .bind(user)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some(joined_at) = joined else { return Ok(None) };
+    let Some((role, joined_at)) = joined else { return Ok(None) };
     let member_count: i32 = sqlx::query_scalar(
         "update chats set member_count = member_count + 1 where id = $1 returning member_count",
     )
@@ -608,19 +732,42 @@ async fn add_member(conn: &mut PgConnection, chat: ChatId, user: UserId) -> ApiR
         .bind(user)
         .fetch_one(&mut *conn)
         .await?;
-    let member = Member { user: row.into(), role: Role::Member, joined_at: millis(joined_at) };
+    let member = Member { user: row.into(), role: parse_role(&role)?, joined_at: millis(joined_at) };
     bus::append(conn, chat, &ChatEvent::MemberJoined { member: Box::new(member), member_count }, &[]).await?;
     Ok(Some(member_count))
 }
 
-async fn add_people(conn: &mut PgConnection, chat: ChatId, people: &[UserId]) -> ApiResult<Vec<UserId>> {
+async fn add_people(
+    conn: &mut PgConnection,
+    chat: ChatId,
+    kind: ChatKind,
+    people: &[UserId],
+) -> ApiResult<Vec<UserId>> {
+    if kind == ChatKind::Space && !people.is_empty() {
+        spaces::lock(conn, chat).await?;
+    }
     let mut added = Vec::new();
     for &user in people {
         if add_member(conn, chat, user).await?.is_some() {
+            if kind == ChatKind::Space {
+                spaces::fill(conn, chat, user).await?;
+            }
             added.push(user);
         }
     }
     Ok(added)
+}
+
+/// Where to write down who comes and goes. In a crowd it would bury what people say.
+async fn guest_book(conn: &mut PgConnection, access: &Access) -> ApiResult<Option<ChatId>> {
+    if access.member_count > limits::CROWD {
+        return Ok(None);
+    }
+    Ok(match access.kind {
+        ChatKind::Group => Some(access.chat),
+        ChatKind::Space => spaces::front(conn, access.chat).await?,
+        _ => None,
+    })
 }
 
 #[derive(Deserialize)]
@@ -677,21 +824,31 @@ async fn add_members(
 ) -> ApiResult<StatusCode> {
     let access = Access::load(&app.db, id, auth.user).await?;
     access.require_community()?;
-    if access.kind == ChatKind::Channel {
+    if access.kind == ChatKind::Channel || access.space.is_some() {
         access.require_manager()?;
+    }
+    if access.space.is_some() && !access.private {
+        return Err(ApiError::invalid(t!("Everyone in the space is in this channel. Add people to the space")));
     }
     if req.user_ids.is_empty() || req.user_ids.len() > limits::GROUP_MAX_INVITE {
         return Err(ApiError::invalid(t!("Pick 1 to {max} people", max = limits::GROUP_MAX_INVITE)));
     }
     let mut tx = app.db.begin().await?;
-    let added = add_people(&mut tx, id, &req.user_ids).await?;
-    if !added.is_empty() && access.tells_who_comes() {
+    bots::check_guests(&mut tx, auth.user, &req.user_ids).await?;
+    if let Some(space) = access.space {
+        spaces::check_all_in(&mut tx, space, &req.user_ids).await?;
+    }
+    let added = add_people(&mut tx, id, access.kind, &req.user_ids).await?;
+    if !added.is_empty()
+        && let Some(book) = guest_book(&mut tx, &access).await?
+    {
         let by = name_of(&mut tx, auth.user).await?;
         let names: Vec<String> = sqlx::query_scalar("select display_name from users where id = any($1)")
             .bind(&added)
             .fetch_all(&mut *tx)
             .await?;
-        messages::insert(&mut tx, Draft::system(id, SystemNote::Added { by, names })).await?;
+        messages::insert(&mut tx, Draft::system(book, SystemNote::Added { by, names })).await?;
+        bots::work::greet(&mut tx, book, &added).await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -705,7 +862,18 @@ async fn remove_member(
     let access = Access::load(&app.db, id, auth.user).await?;
     access.require_community()?;
     let leaving = target == auth.user;
+    if access.space.is_some() && !access.private {
+        return Err(ApiError::invalid(t!(
+            "Everyone in the space is in this channel. Only leaving the space changes that"
+        )));
+    }
+    if access.space.is_some() && leaving && access.role == Role::Owner {
+        return Err(ApiError::invalid(t!("The owner of a space is in all of its channels")));
+    }
     let mut tx = app.db.begin().await?;
+    if access.kind == ChatKind::Space {
+        spaces::lock(&mut tx, id).await?;
+    }
     let missing = |_| ApiError::not_found(t!("This person was not found"));
     let name = name_of(&mut tx, target).await.map_err(missing)?;
     if !leaving {
@@ -727,8 +895,17 @@ async fn remove_member(
     .fetch_one(&mut *tx)
     .await?;
     calls::remove_person(&mut tx, id, target).await?;
+    if access.kind == ChatKind::Space {
+        spaces::clear(&mut tx, id, target).await?;
+    }
     let gone = Note::People { to: vec![target], frame: ServerFrame::ChatGone { chat_id: id } };
-    if member_count == 0 {
+    // Bots do not keep a place alive.
+    let anybody: bool =
+        sqlx::query_scalar("select exists (select 1 from chat_members where chat_id = $1 and not bot)")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !anybody {
         sqlx::query("delete from chats where id = $1").bind(id).execute(&mut *tx).await?;
         bus::publish(&mut tx, &gone).await?;
         tx.commit().await?;
@@ -738,7 +915,7 @@ async fn remove_member(
         // A group cannot be left without an owner: hand it to the longest-serving admin, or member.
         let heir: UserId = sqlx::query_scalar(
             "update chat_members set role = 'owner' where (chat_id, user_id) = (
-                select chat_id, user_id from chat_members where chat_id = $1
+                select chat_id, user_id from chat_members where chat_id = $1 and not bot
                 order by role = 'admin' desc, joined_at limit 1)
              returning user_id",
         )
@@ -746,14 +923,17 @@ async fn remove_member(
         .fetch_one(&mut *tx)
         .await?;
         bus::append(&mut tx, id, &ChatEvent::RoleChanged { user_id: heir, role: Role::Owner }, &[]).await?;
+        if access.kind == ChatKind::Space {
+            spaces::spread_role(&mut tx, id, heir, Role::Owner).await?;
+        }
     }
-    if access.tells_who_comes() {
+    if let Some(book) = guest_book(&mut tx, &access).await? {
         let note = if leaving {
             SystemNote::Left { name }
         } else {
             SystemNote::Removed { by: name_of(&mut tx, auth.user).await?, name }
         };
-        messages::insert(&mut tx, Draft::system(id, note)).await?;
+        messages::insert(&mut tx, Draft::system(book, note)).await?;
     }
     bus::append(&mut tx, id, &ChatEvent::MemberLeft { user_id: target, member_count }, &[]).await?;
     bus::publish(&mut tx, &gone).await?;
@@ -769,11 +949,25 @@ async fn set_role(
 ) -> ApiResult<StatusCode> {
     let access = Access::load(&app.db, id, auth.user).await?;
     access.require_community()?;
+    if access.space.is_some() {
+        return Err(ApiError::invalid(t!("Roles belong to the space and count in all of its channels")));
+    }
     if access.role != Role::Owner || target == auth.user {
         return Err(ApiError::forbidden(t!("Only the owner can change roles")));
     }
     let mut tx = app.db.begin().await?;
+    if access.kind == ChatKind::Space {
+        spaces::lock(&mut tx, id).await?;
+    }
     Access::load(&mut *tx, id, target).await?;
+    let is_bot: bool = sqlx::query_scalar("select bot from chat_members where chat_id = $1 and user_id = $2")
+        .bind(id)
+        .bind(target)
+        .fetch_one(&mut *tx)
+        .await?;
+    if is_bot && req.role == Role::Owner {
+        return Err(ApiError::invalid(t!("A bot can be an admin, but not the owner")));
+    }
     let mut changes = vec![(target, req.role)];
     if req.role == Role::Owner {
         changes.push((auth.user, Role::Admin));
@@ -786,6 +980,9 @@ async fn set_role(
             .execute(&mut *tx)
             .await?;
         bus::append(&mut tx, id, &ChatEvent::RoleChanged { user_id, role }, &[]).await?;
+        if access.kind == ChatKind::Space {
+            spaces::spread_role(&mut tx, id, user_id, role).await?;
+        }
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -797,6 +994,9 @@ async fn new_invite(State(app): State<App>, auth: Auth, Path(id): Path<ChatId>) 
     let access = Access::load(&app.db, id, auth.user).await?;
     access.require_community()?;
     access.require_manager()?;
+    if access.space.is_some() {
+        return Err(ApiError::invalid(t!("Invite people to the space. They see its channels then")));
+    }
     let code = BASE64_URL_SAFE_NO_PAD.encode(rand::random::<[u8; 12]>());
     sqlx::query("update chats set invite_code = $2 where id = $1").bind(id).bind(&code).execute(&app.db).await?;
     Ok(Json(Invite { code }))
@@ -871,10 +1071,13 @@ async fn join_public(State(app): State<App>, auth: Auth, Path(id): Path<ChatId>)
 async fn join(app: &App, user: UserId, chat: ChatId, kind: ChatKind) -> ApiResult<Chat> {
     app.limiter.check(limiter::CREATE, user)?;
     let mut tx = app.db.begin().await?;
-    let member_count = add_member(&mut tx, chat, user).await?;
-    if kind == ChatKind::Group && member_count.is_some_and(|count| count <= limits::CROWD) {
-        let name = name_of(&mut tx, user).await?;
-        messages::insert(&mut tx, Draft::system(chat, SystemNote::Joined { name })).await?;
+    if !add_people(&mut tx, chat, kind, &[user]).await?.is_empty() {
+        let access = Access::load(&mut *tx, chat, user).await?;
+        if let Some(book) = guest_book(&mut tx, &access).await? {
+            let name = name_of(&mut tx, user).await?;
+            messages::insert(&mut tx, Draft::system(book, SystemNote::Joined { name })).await?;
+            bots::work::greet(&mut tx, book, &[user]).await?;
+        }
     }
     tx.commit().await?;
     load_chat(&app.db, user, chat).await

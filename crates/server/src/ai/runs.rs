@@ -34,6 +34,10 @@ use super::{
 };
 use crate::{
     auth::Auth,
+    bots::{
+        self,
+        work::{Speaker, Spot},
+    },
     bus::Note,
     chats::Access,
     error::{ApiError, ApiResult, Json},
@@ -50,6 +54,7 @@ const FLUSH_BYTES: usize = 3_000;
 const MAX_ANSWER: usize = 200_000;
 const DEADLINE: Duration = Duration::from_secs(300);
 const RUNS_PER_USER: usize = 4;
+const RUNS_PER_BOT: usize = 12;
 
 #[derive(Default)]
 pub struct Runs(Mutex<HashMap<Uuid, Active>>);
@@ -61,9 +66,11 @@ struct Active {
 }
 
 impl Runs {
-    fn register(&self, run: Uuid, user: UserId, chat: Option<ChatId>) -> ApiResult<Arc<Notify>> {
+    fn register(&self, run: Uuid, user: &UserBrief, chat: Option<ChatId>) -> ApiResult<Arc<Notify>> {
         let mut runs = self.0.lock().unwrap();
-        if runs.values().filter(|r| r.user == user).count() >= RUNS_PER_USER {
+        // Many people talk to a bot.
+        let (user, most) = (user.id, if user.bot { RUNS_PER_BOT } else { RUNS_PER_USER });
+        if runs.values().filter(|r| r.user == user).count() >= most {
             let message = t!("Your AI is busy with a few things already. Wait for it to finish");
             return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", message));
         }
@@ -100,6 +107,8 @@ enum Ending {
 struct Job {
     run: Uuid,
     user: UserBrief,
+    /// Whose AI it is: the same person, or for a bot the one who has made it.
+    pays: UserId,
     ai: MyAi,
     ask: Ask,
     chat: Option<ChatId>,
@@ -116,6 +125,7 @@ pub async fn start(State(app): State<App>, auth: Auth, Json(req): Json<StartAi>)
     let mut job = Job {
         run: Uuid::now_v7(),
         user: (&user).into(),
+        pays: auth.user,
         ai,
         ask: Ask::default(),
         chat: req.chat_id,
@@ -243,6 +253,7 @@ pub async fn answer_in_assistant_chat(app: &App, user_id: UserId, chat: ChatId) 
             Job {
                 run,
                 user: (&user).into(),
+                pays: user_id,
                 ai,
                 ask: prompts::assistant(&me, turns),
                 chat: Some(chat),
@@ -257,6 +268,40 @@ pub async fn answer_in_assistant_chat(app: &App, user_id: UserId, chat: ChatId) 
         let frame = AiFrame { run_id: run, chat_id: Some(chat), thread_root: None, public_by: None, step };
         app.tell_people(vec![user_id], ServerFrame::Ai(frame)).await;
     }
+}
+
+/// A bot thinks about a message, with the AI of its owner. The chat watches it write.
+pub async fn answer_as_bot(
+    app: &App,
+    bot: &Speaker,
+    access: &Access,
+    spot: Spot,
+    message: &Message,
+    instructions: &str,
+) -> ApiResult<()> {
+    let ai = unlock(app, bot.owner, None).await?;
+    // What people say to each other is only for it when the chat lets AI read along.
+    let context = match access.ai_allowed {
+        true => recent(app, bot.me.id, spot.chat, spot.thread_root, None, 40).await?,
+        false => vec![message.clone()],
+    };
+    let Reader { lang, utc_offset } = bot.reader;
+    let me =
+        Me { id: Uuid::nil(), name: bot.me.name.clone(), instructions: instructions.to_owned(), lang, utc_offset };
+    launch(
+        app,
+        Job {
+            run: Uuid::now_v7(),
+            user: bot.me.clone(),
+            pays: bot.owner,
+            ai,
+            ask: prompts::bot(&me, &title_of(access), &bot.habits, &context, message),
+            chat: Some(spot.chat),
+            thread_root: spot.thread_root,
+            ending: Ending::Post { kind: MessageKind::Text, reply_to: spot.reply_to },
+            tidy: |text| text.trim().to_owned(),
+        },
+    )
 }
 
 // ---- Gathering what the AI needs ----
@@ -306,7 +351,7 @@ fn title_of(access: &Access) -> String {
         ChatKind::Direct => "a direct chat".to_owned(),
         ChatKind::Saved => "Saved messages".to_owned(),
         ChatKind::Assistant => "My assistant".to_owned(),
-        ChatKind::Group | ChatKind::Channel => ellipsize(&access.title, 60),
+        ChatKind::Group | ChatKind::Channel | ChatKind::Space => ellipsize(&access.title, 60),
     }
 }
 
@@ -377,7 +422,7 @@ async fn assistant_turns(app: &App, user: UserId, chat: ChatId) -> ApiResult<Vec
 // ---- Running ----
 
 fn launch(app: &App, job: Job) -> ApiResult<()> {
-    let stop = app.ai.register(job.run, job.user.id, job.chat)?;
+    let stop = app.ai.register(job.run, &job.user, job.chat)?;
     let app = app.clone();
     tokio::spawn(locale::keep(async move {
         let run = job.run;
@@ -399,6 +444,19 @@ impl Job {
                 step,
             })
         };
+        if self.user.bot {
+            // Its owner can read on its page what went wrong.
+            let noted = match &step {
+                AiStep::Failed { message } => {
+                    bots::work::trouble(app, self.user.id, &ApiError::invalid(message.clone())).await
+                }
+                AiStep::Done { .. } => bots::work::relief(app, self.user.id).await,
+                _ => Ok(()),
+            };
+            if let Err(error) = noted {
+                tracing::warn!(?error, "cannot leave a note about a bot");
+            }
+        }
         let me = self.user.id;
         match (self.chat.filter(|_| public), step) {
             // Why it failed ("out of credit", "wrong key") is nobody else's business.
@@ -466,7 +524,7 @@ async fn drive(app: &App, job: Job, stop: &Notify) {
     if answer.cut_off {
         full.push_str(&format!("\n\n*({})*", t!("The answer was too long and was cut here")));
     }
-    record_usage(app, job.user.id, &job.ai, answer.usage).await;
+    record_usage(app, job.pays, &job.ai, answer.usage).await;
 
     let text = (job.tidy)(&full);
     let step = match (&job.ending, text.is_empty()) {

@@ -26,6 +26,9 @@ pub enum ServerFrame {
     Ready {
         user_id: UserId,
         server_time: Millis,
+        /// The version of the app that this server hands out. A page that has been open for longer may be an older one.
+        #[serde(default)]
+        app: String,
     },
     Event {
         chat_id: ChatId,

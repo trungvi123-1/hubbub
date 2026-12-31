@@ -4,6 +4,7 @@
 //! instead of a bug someone meets in the middle of a conversation.
 
 pub mod ai;
+pub mod bot;
 pub mod call;
 pub mod card;
 pub mod chat;
@@ -53,6 +54,22 @@ pub mod limits {
     pub const PART_BYTES: i64 = 8 * 1024 * 1024;
     pub const PHOTO_MAX_BYTES: i64 = 20 * 1024 * 1024;
     pub const GROUP_MAX_INVITE: usize = 100;
+    /// Everyone in a space is in all of its open channels, so their number counts for every newcomer.
+    pub const CHANNELS_MAX: usize = 100;
+    pub const SECTIONS_MAX: usize = 30;
+    /// How many bots one person can have.
+    pub const BOTS_MAX: usize = 20;
+    pub const BOT_REPLIES_MAX: usize = 60;
+    /// What can call for one answer, and how many answers there are to pick from.
+    pub const BOT_CHOICES_MAX: usize = 20;
+    /// The length of the words that call for an answer.
+    pub const BOT_WORDS_MAX: usize = 60;
+    pub const BOT_TEXT_MAX: usize = 2_000;
+    pub const BOT_INSTRUCTIONS_MAX: usize = 6_000;
+    pub const BOT_ALARMS_MAX: usize = 30;
+    pub const BOT_PLUGINS_MAX: usize = 12;
+    /// Answers of the AI on one day.
+    pub const BOT_DAILY_MAX: u32 = 1_000;
     /// A group with more members is a crowd: nobody is told who is typing, who has read what, and who comes and goes.
     pub const CROWD: i32 = 200;
     /// In groups that are even larger, only mentions ring.

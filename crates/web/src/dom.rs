@@ -123,6 +123,11 @@ pub fn prefers_still() -> bool {
     matches("(prefers-reduced-motion: reduce)")
 }
 
+/// One column at a time, as in the style sheets.
+pub fn is_narrow() -> bool {
+    matches("(max-width: 48rem)")
+}
+
 /// A touch screen, without a mouse to hover with.
 pub fn is_touch() -> bool {
     matches("(hover: none)")
@@ -140,6 +145,13 @@ pub async fn copy(text: &str) -> bool {
 /// Minutes from UTC, for example 420 in Vietnam.
 pub fn utc_offset(at: i64) -> i32 {
     -(js_sys::Date::new(&JsValue::from_f64(at as f64)).get_timezone_offset() as i32)
+}
+
+/// The name of the time zone this device is in, such as `Asia/Ho_Chi_Minh`.
+pub fn time_zone() -> String {
+    let format = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new());
+    let zone = js_sys::Reflect::get(&format.resolved_options(), &"timeZone".into());
+    zone.ok().and_then(|zone| zone.as_string()).unwrap_or_else(|| "UTC".to_owned())
 }
 
 /// Whether this device writes 1:30 PM instead of 13:30.
@@ -216,6 +228,16 @@ pub fn now() -> i64 {
 
 pub fn origin() -> String {
     window().location().origin().unwrap_or_default()
+}
+
+/// Which version of the app this page is: the address of its program, as the server names it too.
+pub fn version() -> String {
+    let program = document().query_selector("link[rel=preload][href$='.wasm']").ok().flatten();
+    program.and_then(|link| link.get_attribute("href")).unwrap_or_default()
+}
+
+pub fn reload() {
+    let _ = window().location().reload();
 }
 
 /// Connects a Rust function to a browser event until the page closes.

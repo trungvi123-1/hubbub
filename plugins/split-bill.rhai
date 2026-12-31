@@ -2,7 +2,7 @@
 //! name.vi: Chia tiền
 //! icon: 🧾
 //! about: Share a bill evenly and keep track of who has paid
-//! about.vi: Chia hoá đơn đều cho mọi người và theo dõi ai đã trả
+//! about.vi: Chia hóa đơn đều cho mọi người và theo dõi ai đã trả
 //! command: /split [$54 Ann, Ben, Chloe] - Share an amount evenly
 //! command.vi: /split [540k Lan, Minh, Vĩ] - Chia đều một khoản tiền
 

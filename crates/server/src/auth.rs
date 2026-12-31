@@ -20,8 +20,10 @@ use axum::{
 use base64::prelude::*;
 use chrono::{DateTime, Utc};
 use hubbub_protocol::{
-    SessionId, UserId, Uuid, limits,
-    text::{fold, valid_username},
+    SessionId, UserId, Uuid,
+    bot::KEY_PREFIX,
+    limits,
+    text::{fold, suggest_username, valid_username},
     user::{ChangePassword, Login, Me, MyLogins, Register, SessionInfo, SignInOptions},
 };
 use sha2::{Digest, Sha256};
@@ -29,6 +31,7 @@ use sqlx::PgConnection;
 use tokio::sync::Semaphore;
 
 use crate::{
+    bots,
     bus::{self, Note},
     chats,
     error::{ApiError, ApiResult, Json},
@@ -59,7 +62,15 @@ pub fn routes() -> Router<App> {
 #[derive(Debug, Clone, Copy)]
 pub struct Auth {
     pub user: UserId,
+    /// Nil for the program behind a bot.
     pub session: SessionId,
+}
+
+impl Auth {
+    /// This is not a person but the program behind a bot.
+    pub fn is_program(&self) -> bool {
+        self.session.is_nil()
+    }
 }
 
 impl FromRequestParts<App> for Auth {
@@ -67,6 +78,9 @@ impl FromRequestParts<App> for Auth {
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> ApiResult<Self> {
         let token = token_from(&parts.headers).ok_or_else(ApiError::unauthorized)?;
+        if token.starts_with(KEY_PREFIX) {
+            return bots::program::sign_in(app, parts, token).await;
+        }
         let row: Option<(SessionId, UserId, bool)> = sqlx::query_as(
             "select id, user_id, last_used_at < now() - interval '5 minutes'
              from sessions where token_hash = $1 and expires_at > now()",
@@ -241,7 +255,26 @@ pub fn may_sign_up(app: &App, client: &Client) -> ApiResult<()> {
     app.limiter.check(limiter::SIGNUP, client.ip)
 }
 
-fn username_taken() -> ApiError {
+/// Close to one of these names and not taken yet.
+pub async fn free_username(app: &App, wishes: &[&str], otherwise: &str) -> ApiResult<String> {
+    let base = wishes
+        .iter()
+        .map(|wish| suggest_username(wish))
+        .find(|name| valid_username(name))
+        .unwrap_or_else(|| otherwise.to_owned());
+    // Room for a number.
+    let short: String = base.chars().take(limits::USERNAME_MAX - 4).collect();
+    let mut names = vec![base];
+    names.extend((2..=9).map(|n| format!("{short}{n}")));
+    names.extend((0..5).map(|_| format!("{short}{}", rand::random_range(100..10_000))));
+    let taken: Vec<String> = sqlx::query_scalar("select username from users where username = any($1)")
+        .bind(&names)
+        .fetch_all(&app.db)
+        .await?;
+    Ok(names.into_iter().find(|name| !taken.contains(name) && !is_reserved(name)).unwrap_or_default())
+}
+
+pub fn username_taken() -> ApiError {
     ApiError::conflict("username_taken", t!("This username is taken, try another one"))
 }
 

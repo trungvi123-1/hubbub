@@ -1,6 +1,7 @@
 //! Details and settings of a chat.
 
 use hubbub_protocol::{
+    ChatId, Uuid,
     chat::{AddMembers, Chat, ChatKind, Invite, Member, Role, SetRole, UpdateChat, UpdateMembership},
     file::{FileInfo, FileKind, SharedFile},
     limits,
@@ -12,9 +13,11 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
 
 use super::{
+    bots::AddBot,
     chat_list::settle,
     message::Attachment,
     new_chat::{PeoplePicker, members},
+    space::put_under,
 };
 use crate::{
     api, dom,
@@ -23,7 +26,8 @@ use crate::{
     state::{App, Overlay, Room, use_app},
     time,
     ui::{
-        Avatar, Confirm, Dialog, Face, Glyph, Icon, IconButton, MenuItem, Popover, RoomAvatar, Size, Spot, Switch,
+        Avatar, BotMark, Confirm, Dialog, Face, Glyph, Icon, IconButton, MenuItem, Popover, RoomAvatar, Size,
+        Spot, Switch,
     },
     upload,
 };
@@ -32,28 +36,48 @@ use crate::{
 pub fn Info(room: Room) -> impl IntoView {
     let app = use_app();
     let editing = RwSignal::new(false);
-    let kind = room.chat.with_untracked(|c| c.kind);
+    let (kind, inside) = room.chat.with_untracked(|c| (c.kind, c.space));
     let community = kind.is_community();
+    let is_space = kind == ChatKind::Space;
     let manager = Memo::new(move |_| room.chat.with(|c| c.kind.is_community() && c.role.can_manage()));
     let peer = Memo::new(move |_| room.chat.with(|c| c.peer.clone()));
 
+    let mute_hint = if is_space {
+        t!("All of its channels stay quiet, unless someone mentions you")
+    } else {
+        t!("No notifications, unless someone mentions you")
+    };
+    let reading_hint = if is_space {
+        t!("Switches it for every channel at once. Only admins can change it.")
+    } else if community {
+        t!("This counts for the AI, plugins and widgets of every member. Only admins can change it.")
+    } else {
+        t!("This counts for the AI, plugins and widgets of both of you.")
+    };
+    let owner = Memo::new(move |_| room.chat.with(|c| c.role == Role::Owner));
+
     view! {
-        <div class="scroller plain">
+        <div class="scroller plain info">
             <section class="info-top">
                 <RoomAvatar room size=Size::Large/>
                 <h3>{move || room.chat.with(|c| c.title.clone())}</h3>
                 {move || peer.get().map(|p| {
-                    let (online, seen) = app.presence_of(&p);
+                    let (id, (online, seen)) = (p.id, app.presence_of(&p));
                     view! {
                         <p class="quiet">"@" {p.username.clone()}</p>
-                        <p class="quiet">{time::last_seen(online, seen)}</p>
+                        <p class="quiet">{if p.bot { t!("Bot").to_owned() } else { time::last_seen(online, seen) }}</p>
                         {(!p.bio.is_empty()).then(|| view! { <p>{p.bio.clone()}</p> })}
+                        {p.bot.then(|| view! {
+                            <button type="button" class="btn" on:click=move |_| app.overlay.set(Some(Overlay::Person(id)))>
+                                <Glyph icon=Icon::Bot/>{t!("What it can do")}
+                            </button>
+                        })}
                     }
                 })}
                 {move || room.chat.with(|c| c.handle.clone()).map(|h| view! { <p class="quiet">"@" {h}</p> })}
                 {move || room.chat.with(|c| (c.kind.is_community() && !c.about.is_empty()).then(|| c.about.clone()))
                     .map(|about| view! { <p>{about}</p> })}
-                {move || peer.get().filter(|_| can_be_secret()).map(|p| view! {
+                {move || peer.get().filter(|p| can_be_secret() && !p.bot).map(|p| view! {
                     <button type="button" class="btn" on:click=move |_| app.start_secret(UserBrief::from(&p))>
                         <Glyph icon=Icon::Lock/>{t!("Start a secret chat")}
                     </button>
@@ -67,26 +91,28 @@ pub fn Info(room: Room) -> impl IntoView {
             <Show when=move || editing.get()><EditChat room editing/></Show>
 
             <section class="settings-list">
-                <Switch label=t!("Mute") hint=t!("No notifications, unless someone mentions you")
+                <Switch label=t!("Mute") hint=mute_hint
                     on=Signal::derive(move || room.chat.with(|c| c.muted))
                     on_change=move |on| settle(app, room, UpdateMembership { muted: Some(on), ..Default::default() })/>
-                <Switch label=t!("Pin to the top") on=Signal::derive(move || room.chat.with(|c| c.pinned))
-                    on_change=move |on| settle(app, room, UpdateMembership { pinned: Some(on), ..Default::default() })/>
+                <Show when=move || !is_space && inside.is_none()>
+                    <Switch label=t!("Pin to the top") on=Signal::derive(move || room.chat.with(|c| c.pinned))
+                        on_change=move |on| settle(app, room, UpdateMembership { pinned: Some(on), ..Default::default() })/>
+                </Show>
                 <Show when=move || community || kind == ChatKind::Direct>
-                    <Switch label=t!("Let AI, plugins and widgets read messages")
-                        hint=if community {
-                            t!("This counts for the AI, plugins and widgets of every member. Only admins can change it.")
-                        } else {
-                            t!("This counts for the AI, plugins and widgets of both of you.")
-                        }
+                    <Switch label=t!("Let AI, plugins and widgets read messages") hint=reading_hint
                         on=Signal::derive(move || room.chat.with(|c| c.ai_allowed))
                         disabled=Signal::derive(move || community && !manager.get())
                         on_change=move |on| save(app, room, UpdateChat { ai_allowed: Some(on), ..Default::default() })/>
                 </Show>
             </section>
 
-            <Show when=move || community><Members room manager/></Show>
-            <Shared room/>
+            {match inside.filter(|s| !s.private) {
+                Some(place) => view! { <Everyone space=place.id/> }.into_any(),
+                None if community => view! { <Members room manager/> }.into_any(),
+                None => ().into_any(),
+            }}
+            <Show when=move || !is_space><Shared room/></Show>
+            <Show when=move || community && !is_space && inside.is_none() && owner.get()><Split room/></Show>
             <Show when=move || community><Leave room/></Show>
         </div>
     }
@@ -108,6 +134,9 @@ fn save(app: App, room: Room, change: UpdateChat) {
 fn EditChat(room: Room, editing: RwSignal<bool>) -> impl IntoView {
     let app = use_app();
     let chat = room.chat.get_untracked();
+    // A channel has no picture and no public name, but a place in the list of its space.
+    let place = chat.space.and_then(|s| app.room_now(s.id).map(|space| (space, s.section)));
+    let section = RwSignal::new(place.and_then(|(_, section)| section));
     let title = RwSignal::new(chat.title);
     let about = RwSignal::new(chat.about);
     let handle = RwSignal::new(chat.handle.unwrap_or_default());
@@ -120,10 +149,16 @@ fn EditChat(room: Room, editing: RwSignal<bool>) -> impl IntoView {
             handle: Some(handle.get_untracked().trim().trim_start_matches('@').to_lowercase()),
             ..Default::default()
         };
+        let wanted = section.get_untracked();
         spawn_local(async move {
             match api::patch::<Chat>(&format!("/chats/{}", room.id), &change).await {
                 Ok(chat) => {
                     room.chat.set(chat);
+                    if let Some((space, before)) = place
+                        && wanted != before
+                    {
+                        put_under(app, space, room.id, wanted);
+                    }
                     editing.set(false);
                 }
                 Err(error) => problem.set(Some(error.message)),
@@ -144,13 +179,15 @@ fn EditChat(room: Room, editing: RwSignal<bool>) -> impl IntoView {
     view! {
         <Dialog title=t!("Edit details") on_close=move |()| editing.set(false)>
             <form class="form" on:submit=submit>
-                <div class="photo-pick">
-                    <RoomAvatar room size=Size::Large/>
-                    <label class="btn">
-                        {t!("Change photo")}
-                        <input type="file" accept="image/*" class="visually-hidden" on:change=pick_photo/>
-                    </label>
-                </div>
+                {place.is_none().then(|| view! {
+                    <div class="photo-pick">
+                        <RoomAvatar room size=Size::Large/>
+                        <label class="btn">
+                            {t!("Change photo")}
+                            <input type="file" accept="image/*" class="visually-hidden" on:change=pick_photo/>
+                        </label>
+                    </div>
+                })}
                 <label class="field">{t!("Name")}
                     <input class="input" required maxlength=limits::TITLE_MAX prop:value=title
                         on:input=move |e| title.set(event_target_value(&e))/>
@@ -159,11 +196,16 @@ fn EditChat(room: Room, editing: RwSignal<bool>) -> impl IntoView {
                     <textarea class="input" rows="3" maxlength=limits::ABOUT_MAX prop:value=about
                         on:input=move |e| about.set(event_target_value(&e))></textarea>
                 </label>
-                <label class="field">{t!("Public name")}
-                    <input class="input" autocapitalize="none" spellcheck="false" prop:value=handle
-                        on:input=move |e| handle.set(event_target_value(&e))/>
-                    <small>{t!("With a public name, anyone can find it and join. Leave it empty if people should need an invite.")}</small>
-                </label>
+                {match place {
+                    Some((space, _)) => view! { <PickSection space section/> }.into_any(),
+                    None => view! {
+                        <label class="field">{t!("Public name")}
+                            <input class="input" autocapitalize="none" spellcheck="false" prop:value=handle
+                                on:input=move |e| handle.set(event_target_value(&e))/>
+                            <small>{t!("With a public name, anyone can find it and join. Leave it empty if people should need an invite.")}</small>
+                        </label>
+                    }.into_any(),
+                }}
                 <p class="field-error" role="alert">{problem}</p>
                 <footer class="actions"><button type="submit" class="btn primary">{t!("Save")}</button></footer>
             </form>
@@ -171,13 +213,86 @@ fn EditChat(room: Room, editing: RwSignal<bool>) -> impl IntoView {
     }
 }
 
+/// Under which heading of its space a channel stands.
+#[component]
+fn PickSection(space: Room, section: RwSignal<Option<Uuid>>) -> impl IntoView {
+    let sections = space.chat.with_untracked(|c| c.sections.clone());
+    (!sections.is_empty()).then(|| {
+        let chosen = section.get_untracked();
+        view! {
+            <label class="field">{t!("Heading")}
+                <span class="select">
+                    <select on:change=move |e| section.set(event_target_value(&e).parse().ok())>
+                        <option value="" selected=chosen.is_none()>{t!("None, at the top")}</option>
+                        {sections.into_iter().map(|s| view! {
+                            <option value=s.id.to_string() selected=chosen == Some(s.id)>{s.title}</option>
+                        }).collect_view()}
+                    </select>
+                    <Glyph icon=Icon::Down/>
+                </span>
+            </label>
+        }
+    })
+}
+
 // ---- Members ----
+
+/// In an open channel there is nothing to look after: its space knows who is in it.
+#[component]
+fn Everyone(space: ChatId) -> impl IntoView {
+    let app = use_app();
+    move || {
+        app.room(space).map(|space| {
+        let (title, count) = space.chat.with(|c| (c.title.clone(), c.member_count));
+        view! {
+            <section class="info-block">
+                <h3>{members(count)}</h3>
+                <p class="quiet">{t!("Everyone in “{space}” is in this channel.", space = title)}</p>
+                <a class="btn" href=Route::SpaceInfo(space.id).href()><Glyph icon=Icon::Users/>{t!("See who is in the space")}</a>
+            </section>
+        }
+    })
+    }
+}
+
+/// Turns a group into the first channel of a space.
+#[component]
+fn Split(room: Room) -> impl IntoView {
+    let app = use_app();
+    let asking = RwSignal::new(false);
+    let go = move |()| {
+        spawn_local(async move {
+            match api::post::<Chat>(&format!("/chats/{}/split", room.id), &()).await {
+                Ok(space) => app.open(space),
+                Err(error) => app.complain(&error),
+            }
+        });
+    };
+    let name = room.chat.with_untracked(|c| c.title.clone());
+    let title = t!("Turn “{name}” into a space?", name);
+    view! {
+        <section class="info-block">
+            <h3>{t!("Too much in one chat?")}</h3>
+            <p class="quiet">{t!("A space holds several channels, one for every topic. Everyone stays in, and what was written until now becomes the first channel.")}</p>
+            <button type="button" class="btn" on:click=move |_| asking.set(true)>
+                <Glyph icon=Icon::Space/>{t!("Turn into a space")}
+            </button>
+        </section>
+        <Show when=move || asking.get()>
+            <Confirm title=title.clone() text=t!("The space takes over the name, picture and invite link. It cannot be turned back into a group.")
+                action=t!("Turn into a space") on_yes=go on_close=move |()| asking.set(false)/>
+        </Show>
+    }
+}
 
 #[component]
 fn Members(room: Room, manager: Memo<bool>) -> impl IntoView {
     let app = use_app();
     room.load_members();
+    // Only people from the space can come into its private channels, and they need no link for that.
+    let within = room.chat.with_untracked(|c| c.space.map(|s| s.id));
     let adding = RwSignal::new(false);
+    let botting = RwSignal::new(false);
     let invite = RwSignal::new(None::<String>);
     let make_link = move |_| {
         spawn_local(async move {
@@ -231,7 +346,10 @@ fn Members(room: Room, manager: Memo<bool>) -> impl IntoView {
                 <h3>{move || room.chat.with(|c| members(c.member_count))}</h3>
                 <Show when=move || manager.get()>
                     <IconButton icon=Icon::Plus label=t!("Add people") on_click=move |_| adding.set(true)/>
-                    <IconButton icon=Icon::Link label=t!("Create an invite link") on_click=make_link/>
+                    <Show when=move || within.is_none()>
+                        <IconButton icon=Icon::Bot label=t!("Add a bot") on_click=move |_| botting.set(true)/>
+                        <IconButton icon=Icon::Link label=t!("Create an invite link") on_click=make_link/>
+                    </Show>
                 </Show>
             </header>
             {move || invite.get().map(|link| {
@@ -266,9 +384,10 @@ fn Members(room: Room, manager: Memo<bool>) -> impl IntoView {
                 </button>
             </Show>
         </section>
+        <Show when=move || botting.get()><AddBot room on_close=move |()| botting.set(false)/></Show>
         <Show when=move || adding.get()>
             <Dialog title=t!("Add people") on_close=move |()| adding.set(false)>
-                <PeoplePicker action=t!("Add") on_done=move |people| {
+                <PeoplePicker action=t!("Add") within on_done=move |people| {
                     adding.set(false);
                     spawn_local(async move {
                         let path = format!("/chats/{}/members", room.id);
@@ -287,6 +406,7 @@ fn MemberRow(room: Room, member: Member, manager: Memo<bool>) -> impl IntoView {
     let app = use_app();
     let menu = RwSignal::new(None::<Spot>);
     let id = member.user.id;
+    let is_bot = member.user.bot;
     let role = member.role;
     let known = member.user.online;
     let path = StoredValue::new(format!("/chats/{}/members/{id}", room.id));
@@ -304,6 +424,8 @@ fn MemberRow(room: Room, member: Member, manager: Memo<bool>) -> impl IntoView {
             }
         });
     };
+    // Roles belong to the space, not to one of its channels.
+    let crowns = room.chat.with_untracked(|c| c.space.is_none());
     let owner = move || room.chat.with(|c| c.role == Role::Owner);
     // Admins leave each other alone; the owner may change anyone.
     let touchable =
@@ -316,7 +438,7 @@ fn MemberRow(room: Room, member: Member, manager: Memo<bool>) -> impl IntoView {
                     <Show when=move || app.is_online(id, known)><span class="online"></span></Show>
                 </span>
                 <span>
-                    <b>{member.user.display_name.clone()}</b>
+                    <b>{member.user.display_name.clone()} {is_bot.then(|| view! { " " <BotMark/> })}</b>
                     <small>{match role {
                         Role::Owner => t!("Owner").to_owned(),
                         Role::Admin => t!("Admin").to_owned(),
@@ -328,10 +450,12 @@ fn MemberRow(room: Room, member: Member, manager: Memo<bool>) -> impl IntoView {
                 <IconButton icon=Icon::More label=t!("Member options") on_click=move |e| menu.set(Spot::of(&e))/>
             </Show>
             <Popover open=menu label=t!("Member options")>
-                {move || owner().then(|| match role {
+                {move || (crowns && owner()).then(|| match role {
                     Role::Admin => view! {
                         <MenuItem icon=Icon::User label=t!("Remove as admin") on_pick=move || set_role(Role::Member)/>
-                        <MenuItem icon=Icon::Key label=t!("Make owner") on_pick=move || set_role(Role::Owner)/>
+                        {(!is_bot).then(|| view! {
+                            <MenuItem icon=Icon::Key label=t!("Make owner") on_pick=move || set_role(Role::Owner)/>
+                        })}
                     }.into_any(),
                     _ => view! {
                         <MenuItem icon=Icon::Admin label=t!("Make admin") on_pick=move || set_role(Role::Admin)/>
@@ -407,28 +531,33 @@ fn Shared(room: Room) -> impl IntoView {
 #[component]
 fn Leave(room: Room) -> impl IntoView {
     let app = use_app();
-    let asking = RwSignal::new(false);
-    let owner = room.chat.with_untracked(|c| c.role == Role::Owner);
-    let channel = room.chat.with_untracked(|c| c.kind == ChatKind::Channel);
-    let name = room.chat.with_untracked(|c| c.title.clone());
-    let (label, title, text) = if owner {
-        (
-            if channel { t!("Delete channel") } else { t!("Delete group") },
-            t!("Delete “{name}”?", name),
-            t!(
-                "All messages and files here are gone for everyone, for good. To keep them, make someone else the owner and leave."
-            ),
-        )
-    } else {
-        (
-            if channel { t!("Leave channel") } else { t!("Leave group") },
-            t!("Leave “{name}”?", name),
+    let (leaving, deleting) = (RwSignal::new(false), RwSignal::new(false));
+    let chat = room.chat.get_untracked();
+    let owner = chat.role == Role::Owner;
+    // Nobody leaves an open channel of a space alone, and its owner stays in all of them.
+    let may_leave = !owner && chat.space.is_none_or(|s| s.private);
+    let may_delete = owner || (chat.space.is_some() && chat.role.can_manage());
+    let name = chat.title.clone();
+    let title = t!("Leave “{name}”?", name);
+    let (leave, delete, text) = match (chat.kind, chat.space) {
+        (ChatKind::Space, _) => (
+            t!("Leave space"),
+            t!("Delete space"),
+            t!("You leave all of its channels, and you may need an invite to come back."),
+        ),
+        (ChatKind::Group, None) => (
+            t!("Leave group"),
+            t!("Delete group"),
             t!("You will no longer get messages from here, and you may need an invite to come back."),
-        )
+        ),
+        _ => (
+            t!("Leave channel"),
+            t!("Delete channel"),
+            t!("You will no longer get messages from here, and you may need an invite to come back."),
+        ),
     };
     let go = move |()| {
-        let me = app.my_id();
-        let path = if owner { format!("/chats/{}", room.id) } else { format!("/chats/{}/members/{me}", room.id) };
+        let path = format!("/chats/{}/members/{}", room.id, app.my_id());
         spawn_local(async move {
             if let Err(error) = api::act("DELETE", &path).await {
                 app.complain(&error);
@@ -437,12 +566,45 @@ fn Leave(room: Room) -> impl IntoView {
     };
     view! {
         <section class="info-block">
-            <button type="button" class="btn danger" on:click=move |_| asking.set(true)>{label}</button>
+            <div class="actions">
+                {may_leave.then(|| view! {
+                    <button type="button" class="btn danger" on:click=move |_| leaving.set(true)>{leave}</button>
+                })}
+                {may_delete.then(|| view! {
+                    <button type="button" class="btn danger" on:click=move |_| deleting.set(true)>{delete}</button>
+                })}
+            </div>
         </section>
-        <Show when=move || asking.get()>
-            <Confirm title=title.clone() text action=label on_yes=go on_close=move |()| asking.set(false)/>
+        <Show when=move || leaving.get()>
+            <Confirm title=title.clone() text action=leave on_yes=go on_close=move |()| leaving.set(false)/>
         </Show>
+        <Show when=move || deleting.get()><DeleteChat room action=delete asking=deleting/></Show>
     }
+}
+
+/// Asks before a group, a channel or a whole space goes away for everyone.
+#[component]
+pub fn DeleteChat(room: Room, action: &'static str, asking: RwSignal<bool>) -> impl IntoView {
+    let app = use_app();
+    let chat = room.chat.get_untracked();
+    let text = match (chat.kind, chat.space) {
+        (ChatKind::Space, _) => t!(
+            "All channels with their messages and files are gone for everyone, for good. To keep them, make someone else the owner and leave."
+        ),
+        (_, Some(_)) => t!("All messages and files here are gone for everyone, for good."),
+        _ => t!(
+            "All messages and files here are gone for everyone, for good. To keep them, make someone else the owner and leave."
+        ),
+    };
+    let go = move |()| {
+        spawn_local(async move {
+            if let Err(error) = api::act("DELETE", &format!("/chats/{}", room.id)).await {
+                app.complain(&error);
+            }
+        });
+    };
+    let title = t!("Delete “{name}”?", name = chat.title);
+    view! { <Confirm title text action on_yes=go on_close=move |()| asking.set(false)/> }
 }
 
 fn input_of(event: &web_sys::Event) -> Option<HtmlInputElement> {

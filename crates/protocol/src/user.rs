@@ -13,6 +13,9 @@ pub struct User {
     #[serde(default)]
     pub online: bool,
     pub last_seen: Option<Millis>,
+    /// Not a person: something answers by itself, see [`crate::bot`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bot: bool,
 }
 
 /// The short version that travels with every message.
@@ -22,11 +25,19 @@ pub struct UserBrief {
     pub username: String,
     pub name: String,
     pub avatar: Option<FileId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bot: bool,
 }
 
 impl From<&User> for UserBrief {
     fn from(user: &User) -> Self {
-        Self { id: user.id, username: user.username.clone(), name: user.display_name.clone(), avatar: user.avatar }
+        Self {
+            id: user.id,
+            username: user.username.clone(),
+            name: user.display_name.clone(),
+            avatar: user.avatar,
+            bot: user.bot,
+        }
     }
 }
 

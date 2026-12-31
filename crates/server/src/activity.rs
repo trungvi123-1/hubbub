@@ -105,6 +105,7 @@ async fn list(State(app): State<App>, auth: Auth) -> ApiResult<Json<Vec<Activity
         username: String,
         display_name: String,
         avatar_id: Option<FileId>,
+        is_bot: bool,
         chat_id: ChatId,
         chat_kind: String,
         chat_title: String,
@@ -117,8 +118,8 @@ async fn list(State(app): State<App>, auth: Auth) -> ApiResult<Json<Vec<Activity
     }
     let rows: Vec<Row> = sqlx::query_as(
         "select a.id, a.kind, a.emoji, a.created_at, a.read_at is null as unread,
-                u.id as actor_id, u.username, u.display_name, u.avatar_id,
-                c.id as chat_id, c.kind as chat_kind, c.title as chat_title,
+                u.id as actor_id, u.username, u.display_name, u.avatar_id, u.is_bot,
+                c.id as chat_id, c.kind as chat_kind, full_title(c) as chat_title,
                 m.id as message_id, m.seq, m.thread_root, m.body,
                 case when m.card is not null then coalesce(m.card ->> 'title', m.via ->> 'name') end as card,
                 case when m.system is not null then 'call:' else
@@ -145,6 +146,7 @@ async fn list(State(app): State<App>, auth: Auth) -> ApiResult<Json<Vec<Activity
                         username: row.username,
                         name: row.display_name.clone(),
                         avatar: row.avatar_id,
+                        bot: row.is_bot,
                     },
                     chat_id: row.chat_id,
                     chat_title: if row.chat_kind == "direct" { row.display_name } else { row.chat_title },

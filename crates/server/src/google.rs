@@ -22,7 +22,7 @@ use base64::prelude::*;
 use chrono::Utc;
 use hubbub_protocol::{
     UserId, limits,
-    text::{ellipsize, suggest_username, valid_username},
+    text::ellipsize,
     user::{Join, Me, Newcomer},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -361,29 +361,10 @@ fn read_token(token: &str, client_id: &str, nonce: &str, now: i64) -> Result<Gue
 
 async fn newcomer(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Newcomer>> {
     let guest = guest(&app, &headers, None)?;
-    let username = free_username(&app, &guest).await?;
+    let mailbox = guest.email.split('@').next().unwrap_or_default();
+    let username = auth::free_username(&app, &[&guest.name, mailbox], "friend").await?;
     let name = users::clean_name(&ellipsize(&guest.name, limits::DISPLAY_NAME_MAX)).unwrap_or_default();
     Ok(Json(Newcomer { name, email: guest.email, username }))
-}
-
-/// Close to their name and not taken yet.
-async fn free_username(app: &App, guest: &Guest) -> ApiResult<String> {
-    let mailbox = guest.email.split('@').next().unwrap_or_default();
-    let base = [guest.name.as_str(), mailbox]
-        .map(suggest_username)
-        .into_iter()
-        .find(|name| valid_username(name))
-        .unwrap_or_else(|| "friend".to_owned());
-    // Room for a number.
-    let short: String = base.chars().take(limits::USERNAME_MAX - 4).collect();
-    let mut names = vec![base];
-    names.extend((2..=9).map(|n| format!("{short}{n}")));
-    names.extend((0..5).map(|_| format!("{short}{}", rand::random_range(100..10_000))));
-    let taken: Vec<String> = sqlx::query_scalar("select username from users where username = any($1)")
-        .bind(&names)
-        .fetch_all(&app.db)
-        .await?;
-    Ok(names.into_iter().find(|name| !taken.contains(name) && !auth::is_reserved(name)).unwrap_or_default())
 }
 
 async fn join(

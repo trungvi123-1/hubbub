@@ -29,7 +29,7 @@ pub fn use_lang(lang: Lang) {
 pub fn change_lang(lang: Lang) {
     if lang != lang::current() {
         dom::remember("lang", lang.code());
-        let _ = window().location().reload();
+        dom::reload();
     }
 }
 

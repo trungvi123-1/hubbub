@@ -82,7 +82,13 @@ async fn seats(db: impl PgExecutor<'_>, call: CallId) -> sqlx::Result<Vec<Seat>>
     .await?;
     let seat = |r: SeatRow| Seat {
         id: r.id,
-        user: UserBrief { id: r.user_id, username: r.username, name: r.display_name, avatar: r.avatar_id },
+        user: UserBrief {
+            id: r.user_id,
+            username: r.username,
+            name: r.display_name,
+            avatar: r.avatar_id,
+            bot: false,
+        },
         on: Sending { sound: r.sound, camera: r.camera, screen: r.screen },
     };
     Ok(rows.into_iter().map(seat).collect())
@@ -154,6 +160,15 @@ async fn join(
     let access = Access::load(&app.db, chat, auth.user).await?;
     if !matches!(access.kind, ChatKind::Direct | ChatKind::Group) {
         return Err(ApiError::invalid(t!("You can call people and groups")));
+    }
+    let to_a_bot: bool =
+        sqlx::query_scalar("select exists (select 1 from chat_members where chat_id = $1 and bot) and $2")
+            .bind(chat)
+            .bind(access.kind == ChatKind::Direct)
+            .fetch_one(&app.db)
+            .await?;
+    if to_a_bot {
+        return Err(ApiError::invalid(t!("Bots cannot take calls")));
     }
 
     let mut tx = app.db.begin().await?;

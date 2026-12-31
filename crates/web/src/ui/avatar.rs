@@ -33,6 +33,8 @@ pub enum Face {
     },
     /// Saved messages and the assistant.
     Mark(Icon),
+    /// A channel in a space. The space has the picture, its channels only a sign.
+    Sign(Icon),
 }
 
 impl From<&UserBrief> for Face {
@@ -50,11 +52,21 @@ impl From<&User> for Face {
 impl From<&Chat> for Face {
     fn from(chat: &Chat) -> Self {
         match (chat.kind, &chat.peer) {
+            _ if chat.space.is_some() => Self::Sign(sign_of(chat)),
             (ChatKind::Saved, _) => Self::Mark(Icon::Bookmark),
             (ChatKind::Assistant, _) => Self::Mark(Icon::Ask),
             (ChatKind::Direct, Some(peer)) => peer.into(),
             _ => Self::Place { id: chat.id, name: chat.title.clone(), photo: chat.avatar },
         }
+    }
+}
+
+/// Tells what kind of channel it is: a lock for private ones, a megaphone where only admins write.
+pub fn sign_of(chat: &Chat) -> Icon {
+    match (chat.space, chat.kind) {
+        (Some(place), _) if place.private => Icon::Lock,
+        (_, ChatKind::Channel) => Icon::Channel,
+        _ => Icon::Hash,
     }
 }
 
@@ -74,10 +86,10 @@ pub fn Avatar(#[prop(into)] face: Face, #[prop(optional)] size: Size) -> impl In
         Face::Person { id, name, photo } => ("human", id, name, photo),
         Face::Place { id, name, photo } => ("place", id, name, photo),
         Face::Mark(icon) => {
-            return view! {
-                <span class=format!("avatar mark {size}")><Glyph icon/></span>
-            }
-            .into_any();
+            return view! { <span class=format!("avatar mark {size}")><Glyph icon/></span> }.into_any();
+        }
+        Face::Sign(icon) => {
+            return view! { <span class=format!("avatar sign {size}")><Glyph icon/></span> }.into_any();
         }
     };
     let class = format!("avatar {shape} {size} {}", tint(id));

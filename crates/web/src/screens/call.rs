@@ -361,7 +361,7 @@ fn Waiting(talk: Talk) -> impl IntoView {
 fn is_callable(room: Room) -> bool {
     calls::can_call()
         && room.chat.with_untracked(|c| match c.kind {
-            ChatKind::Direct => c.peer.is_some(),
+            ChatKind::Direct => c.peer.as_ref().is_some_and(|p| !p.bot),
             ChatKind::Group => true,
             _ => false,
         })

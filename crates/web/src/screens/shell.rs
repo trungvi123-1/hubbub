@@ -1,13 +1,15 @@
 //! The frame: the list on the left, the content in the middle, the side panel on the right.
 
+use hubbub_protocol::chat::ChatKind;
 use leptos::prelude::*;
 use web_sys::KeyboardEvent;
 
 use super::{
     activity::Activity,
     auth::Auth,
+    bots::{BotPage, Bots},
     call::Calls,
-    chat_list::ChatList,
+    chat_list::Rail,
     conversation::Conversation,
     invite::Invite,
     new_chat::NewChat,
@@ -17,6 +19,7 @@ use super::{
     secret::SecretPage,
     settings::Settings,
     side::SidePanel,
+    space::{ChannelDialog, HeadingDialog, SpacePage, Strip},
     welcome::Welcome,
     workshop::Workshop,
 };
@@ -78,10 +81,19 @@ fn Desk() -> impl IntoView {
     let app = use_app();
     let keys = window_event_listener(leptos::ev::keydown, move |event| shortcuts(app, &event));
     on_cleanup(move || keys.remove());
+    // When the server has a newer app, the page starts again as soon as nobody looks at it.
+    Effect::new(move |_| {
+        let Some(newer) = app.newer.get() else { return };
+        // Only once: a browser that cannot get the new one must not go round in circles.
+        if !app.awake.get() && is_idle(app) && dom::recall("newest").as_ref() != Some(&newer) {
+            dom::remember("newest", &newer);
+            dom::reload();
+        }
+    });
 
     let view = move || {
         app.route.with(|route| match route {
-            Route::Home => "list",
+            Route::Home | Route::Space(_) => "list",
             Route::Chat { side: Some(_), .. } => "side",
             _ => "main",
         })
@@ -90,6 +102,8 @@ fn Desk() -> impl IntoView {
     let page = Memo::new(move |_| {
         app.route.with(|route| match route {
             Route::Chat { id, .. } => Route::chat(*id),
+            // Where there is room for both, the list of channels stands next to this page.
+            Route::Space(id) => Route::SpaceInfo(*id),
             other => other.clone(),
         })
     });
@@ -102,16 +116,20 @@ fn Desk() -> impl IntoView {
 
     view! {
         <div class="app" data-view=view>
-            <ChatList/>
+            <Strip/>
+            <Rail/>
             <main class="stage">
                 {move || match page.get() {
                     Route::Home => view! { <Welcome/> }.into_any(),
                     Route::Chat { id, .. } => view! { <ChatPage id/> }.into_any(),
                     Route::Secret(id) => view! { <SecretPage id/> }.into_any(),
+                    Route::Space(id) | Route::SpaceInfo(id) => view! { <SpacePage id/> }.into_any(),
                     Route::Activity => view! { <Activity/> }.into_any(),
                     Route::Settings(tab) => view! { <Settings tab/> }.into_any(),
                     Route::Plugins => view! { <PluginStore/> }.into_any(),
                     Route::Workshop(id) => view! { <Workshop id/> }.into_any(),
+                    Route::Bots => view! { <Bots/> }.into_any(),
+                    Route::Bot(id) => view! { <BotPage id/> }.into_any(),
                     Route::Invite(code) => view! { <Invite code/> }.into_any(),
                 }}
             </main>
@@ -125,11 +143,34 @@ fn Desk() -> impl IntoView {
     }
 }
 
+/// Nothing is open or going on that would be cut off by starting again.
+fn is_idle(app: App) -> bool {
+    let at_rest = app.route.with(|route| match route {
+        Route::Home | Route::Space(_) | Route::Activity => true,
+        Route::Chat { id, side: None, .. } => app.room(*id).is_none_or(|room| room.desk.is_bare()),
+        _ => false,
+    });
+    let has_sound = || document().query_selector(".record-bar, .voice.playing").is_ok_and(|found| found.is_some());
+    at_rest
+        && app.overlay.with(Option::is_none)
+        && app.talk.with(Option::is_none)
+        && !upload::is_busy()
+        && !has_sound()
+}
+
 #[component]
 fn ChatPage(id: hubbub_protocol::ChatId) -> impl IntoView {
     let app = use_app();
     let room = Memo::new(move |_| app.room(id));
+    // Nobody writes in a space itself. Its address leads on to the page about it.
+    let is_space = |room: Room| room.chat.with_untracked(|c| c.kind == ChatKind::Space);
+    Effect::new(move |_| {
+        if room.get().is_some_and(is_space) {
+            app.replace(Route::SpaceInfo(id));
+        }
+    });
     move || match (room.get(), app.rooms_loaded.get()) {
+        (Some(room), _) if is_space(room) => ().into_any(),
         (Some(room), _) => view! { <Conversation room/> }.into_any(),
         (None, false) => view! { <div class="boot"><Buzz/></div> }.into_any(),
         (None, true) => view! {
@@ -148,7 +189,9 @@ fn Overlays() -> impl IntoView {
     move || {
         app.overlay.get().map(|overlay| match overlay {
             Overlay::Search { chat } => view! { <Search chat/> }.into_any(),
-            Overlay::NewChat => view! { <NewChat/> }.into_any(),
+            Overlay::NewChat { space } => view! { <NewChat space/> }.into_any(),
+            Overlay::NewChannel { space, section } => view! { <ChannelDialog space section/> }.into_any(),
+            Overlay::Heading { space, section } => view! { <HeadingDialog space section/> }.into_any(),
             Overlay::Forward(message) => view! { <super::message::ForwardDialog message=*message/> }.into_any(),
             Overlay::Photos { files, at } => view! { <Photos files at/> }.into_any(),
             Overlay::Person(id) => view! { <PersonCard id/> }.into_any(),
@@ -189,8 +232,10 @@ pub fn close_side(app: App, id: hubbub_protocol::ChatId, _: Side) {
 
 /// Goes to the chat right above or right below.
 fn step(app: App, by: i32) {
-    let list: Vec<Room> =
-        app.order.get_untracked().into_iter().filter(|r| r.chat.with_untracked(|c| !c.archived)).collect();
+    let list: Vec<Room> = match app.place.get_untracked().and_then(|id| app.room_now(id)) {
+        Some(space) => untrack(|| app.shelves(space)).into_iter().flat_map(|shelf| shelf.rooms).collect(),
+        None => app.order.get_untracked().into_iter().filter(|r| r.chat.with_untracked(|c| !c.archived)).collect(),
+    };
     if list.is_empty() {
         return;
     }

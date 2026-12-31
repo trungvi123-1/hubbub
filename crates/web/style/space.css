@@ -1,0 +1,62 @@
+/* ---- The strip of spaces at the left edge ---- */
+.strip { --color-focus: var(--color-signal); --color-face-ground: var(--color-field-3); display: flex; flex-direction: column; gap: var(--space-xs); width: var(--strip); min-height: 0; overflow: hidden auto; padding-block: 0.4375rem calc(var(--space-xs) + env(safe-area-inset-bottom)); background: var(--color-field-3); color: var(--color-field-ink); scrollbar-width: none; }
+.strip-item { position: relative; display: grid; place-items: center; width: 100%; flex: none; text-decoration: none; color: inherit; -webkit-touch-callout: none; user-select: none; }
+.strip-item:focus-visible { outline: none; }
+.strip-item:focus-visible > :is(.icon, .face) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.strip-item .face { border-radius: 28%; }
+.strip-item > .icon { width: 2.875rem; height: 2.875rem; padding: 0.72rem; border-radius: 28%; background: var(--color-field); transition: background-color var(--dur-micro) var(--ease-out); }
+.strip-item[aria-current] > .icon { background: var(--color-field-2); }
+/* The bar at the edge says where I am, a short one that something is new */
+.strip-item::before { content: ""; position: absolute; left: 0; top: 50%; width: 4px; height: 2.25rem; margin-top: -1.125rem; border-radius: 0 4px 4px 0; background: var(--color-field-ink); transform: scaleY(0); transition: transform var(--dur-short) var(--ease-out); }
+.strip-item.fresh::before { transform: scaleY(0.24); }
+.strip-item[aria-current]::before { transform: scaleY(1); }
+@media (hover: hover) {
+  .strip-item:hover > .icon { background: var(--color-field-2); }
+  .strip-item:hover:not([aria-current])::before { transform: scaleY(0.55); }
+}
+.strip-item .badge { position: absolute; right: 0.4rem; bottom: -3px; box-shadow: 0 0 0 3px var(--color-field-3); }
+
+/* ---- The channels of a space ---- */
+.space-name { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; margin: 0 auto 0 calc(-1 * var(--space-xs)); padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-control); }
+.space-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); font-size: var(--text-lg); }
+.space-name .icon { width: 1.1rem; height: 1.1rem; color: var(--color-field-ink-2); }
+@media (hover: hover) { .space-name:hover { background: var(--color-field-2); } }
+.channels { padding-block: var(--space-sm) var(--space-lg); }
+.shelf { display: grid; gap: 1px; }
+.shelf + .shelf { margin-top: var(--space-md); }
+.shelf-head { display: flex; align-items: center; min-height: 2rem; padding-right: var(--space-2xs); border-radius: var(--radius-control); }
+.shelf-head.landing { background: var(--color-field-2); }
+.shelf-name { display: flex; align-items: center; gap: var(--space-2xs); flex: 1; min-width: 0; min-height: 2rem; padding-inline: var(--space-2xs); border-radius: var(--radius-control); color: var(--color-field-ink-2); font-size: var(--text-sm); font-weight: 550; }
+.shelf-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-name .icon { width: 1rem; height: 1rem; transition: transform var(--dur-short) var(--ease-out); }
+.shelf-name[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+@media (hover: hover) { .shelf-name:hover { color: var(--color-field-ink); } }
+.shelf-head .icon-btn { width: 1.9rem; height: 1.9rem; color: var(--color-field-ink-2); }
+.shelf-head .icon-btn .icon { width: 1.1rem; height: 1.1rem; }
+@media (hover: hover) { .shelf-head:not(:hover, :focus-within) .icon-btn:not(:last-child) { opacity: 0; } }
+.channel { position: relative; display: flex; align-items: center; gap: var(--space-xs); min-height: 2.25rem; padding: var(--space-3xs) var(--space-sm) var(--space-3xs) var(--space-xs); border-radius: 12px 0 0 12px; color: var(--color-field-ink-2); text-decoration: none; -webkit-touch-callout: none; user-select: none; }
+.channel:focus-visible { outline-offset: -2px; }
+.channel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel .muted .icon { width: 1rem; height: 1rem; }
+.channel.fresh { color: var(--color-field-ink); font-weight: 600; }
+.channel[aria-current] { background: var(--color-paper); color: var(--color-ink); font-weight: 600; --color-focus: var(--color-primary); }
+.channel[aria-current] > .icon { color: var(--color-accent); }
+.channel[aria-current] .badge.quiet { background: var(--color-paper-3); color: var(--color-ink-2); }
+@media (hover: hover) { .channel:not([aria-current]):hover { background: var(--color-field-2); color: var(--color-field-ink); } }
+/* Where a channel lands when an admin lets go of it */
+.channel:is(.before, .after)::after { content: ""; position: absolute; inset-inline: var(--space-xs); height: 3px; border-radius: 2px; background: var(--color-signal); pointer-events: none; }
+.channel.before::after { top: -2px; }
+.channel.after::after { bottom: -2px; }
+.channel-call { display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-3xs) var(--space-sm) var(--space-2xs) 2.3rem; color: var(--color-leaf); }
+.channel-call .icon { width: 1rem; height: 1rem; }
+.channel-call .avatar { width: 1.5rem; height: 1.5rem; font-size: 0.6rem; }
+
+/* ---- Making a space ---- */
+.starts { display: flex; flex-wrap: wrap; gap: var(--space-3xs) var(--space-sm); min-height: 1lh; color: var(--color-ink-2); font-size: var(--text-sm); }
+.starts li { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.starts .icon { width: 1.05rem; height: 1.05rem; color: var(--color-muted); }
+
+@media (max-width: 48rem) {
+  .channel { min-height: 2.75rem; border-radius: var(--radius-control); }
+  .shelf-head .icon-btn { width: 2.25rem; height: 2.25rem; }
+}

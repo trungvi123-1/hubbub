@@ -60,11 +60,19 @@ pub enum Route {
         at: Option<i64>,
     },
     Secret(Uuid),
+    /// The list of channels in a space.
+    Space(ChatId),
+    /// What a space is about, and who is in it.
+    SpaceInfo(ChatId),
     Activity,
     Settings(Option<Tab>),
     Plugins,
     /// Writing a new plugin, or changing an existing one.
     Workshop(Option<Uuid>),
+    /// My bots.
+    Bots,
+    /// Making a bot, or changing one.
+    Bot(Option<Uuid>),
     Invite(String),
 }
 
@@ -110,12 +118,16 @@ impl Route {
                 Self::Chat { id, side, at }
             }
             ["s", id] => id.parse().map_or(Self::Home, Self::Secret),
+            ["space", id] => id.parse().map_or(Self::Home, Self::Space),
+            ["space", id, "about"] => id.parse().map_or(Self::Home, Self::SpaceInfo),
             ["activity"] => Self::Activity,
             ["settings"] => Self::Settings(None),
             ["settings", slug] => Self::Settings(Tab::ALL.into_iter().find(|t| t.slug() == slug)),
             ["plugins"] => Self::Plugins,
             ["studio"] => Self::Workshop(None),
             ["studio", id] => Self::Workshop(id.parse().ok()),
+            ["bots"] => Self::Bots,
+            ["bots", id] => Self::Bot(id.parse().ok()),
             ["invite", code] => Self::Invite(code.to_owned()),
             _ => Self::Home,
         }
@@ -135,12 +147,17 @@ impl Route {
                 format!("/c/{id}{side}{at}")
             }
             Self::Secret(id) => format!("/s/{id}"),
+            Self::Space(id) => format!("/space/{id}"),
+            Self::SpaceInfo(id) => format!("/space/{id}/about"),
             Self::Activity => "/activity".into(),
             Self::Settings(None) => "/settings".into(),
             Self::Settings(Some(tab)) => format!("/settings/{}", tab.slug()),
             Self::Plugins => "/plugins".into(),
             Self::Workshop(None) => "/studio".into(),
             Self::Workshop(Some(id)) => format!("/studio/{id}"),
+            Self::Bots => "/bots".into(),
+            Self::Bot(None) => "/bots/new".into(),
+            Self::Bot(Some(id)) => format!("/bots/{id}"),
             Self::Invite(code) => format!("/invite/{code}"),
         }
     }
@@ -159,6 +176,8 @@ mod tests {
             Route::side(id, Side::Ask),
             Route::side(id, Side::Info),
             Route::Secret(id),
+            Route::Space(id),
+            Route::SpaceInfo(id),
             Route::side(id, Side::Thread(Uuid::from_u128(9))),
             Route::message(id, 128),
             Route::Activity,
@@ -166,6 +185,9 @@ mod tests {
             Route::Plugins,
             Route::Workshop(None),
             Route::Workshop(Some(id)),
+            Route::Bots,
+            Route::Bot(None),
+            Route::Bot(Some(id)),
             Route::Invite("aB3-_x".into()),
         ];
         for route in routes.into_iter().chain(Tab::ALL.map(|t| Route::Settings(Some(t)))) {
@@ -177,7 +199,7 @@ mod tests {
 
     #[test]
     fn nonsense_goes_home() {
-        for path in ["/c/not-an-id", "/whatever", "//", "/c"] {
+        for path in ["/c/not-an-id", "/whatever", "//", "/c", "/space/x", "/space"] {
             assert_eq!(Route::parse(path, ""), Route::Home, "{path}");
         }
     }

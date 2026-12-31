@@ -3,6 +3,7 @@
 use hubbub_protocol::{
     MessageId, Millis, Uuid,
     ai::{AiTask, RewriteStyle, TONGUES},
+    bot::BotCommand,
     chat::{ChatKind, EditMessage, Member, Message, ReplyPreview, typed},
     event::ClientFrame,
     file::FileKind,
@@ -58,7 +59,13 @@ struct Command {
 enum Source {
     Ai,
     Widget,
-    Plugin { id: Uuid, name: String, icon: String },
+    Plugin {
+        id: Uuid,
+        name: String,
+        icon: String,
+    },
+    /// It goes out like any message, and the bot answers.
+    Bot(UserBrief),
 }
 
 #[derive(Clone, PartialEq)]
@@ -108,7 +115,21 @@ fn commands(app: App, room: Room) -> Vec<Command> {
             }
         }
     });
+    room.commands.with(|known| list.extend(known.iter().cloned().map(Command::from)));
     list
+}
+
+impl From<BotCommand> for Command {
+    fn from(c: BotCommand) -> Self {
+        Self { name: c.name, usage: c.usage, about: c.about, source: Source::Bot(c.bot) }
+    }
+}
+
+/// How to call a command of a bot. With its name, when somebody else has a command like that.
+fn call_of(app: App, room: Room, command: &Command) -> String {
+    let Source::Bot(bot) = &command.source else { return format!("/{}", command.name) };
+    let same = untrack(|| commands(app, room)).iter().filter(|c| c.name == command.name).count();
+    if same > 1 { format!("/{}@{}", command.name, bot.username) } else { format!("/{}", command.name) }
 }
 
 /// `/poll Lunch?` → (`poll`, `Lunch?`)
@@ -147,7 +168,12 @@ fn hint(app: App, room: Room, text: &str, caret: usize) -> Option<Hint> {
     {
         let all = commands(app, room);
         if let Some((name, _)) = rest.split_once(' ') {
-            return all.into_iter().find(|c| c.name == name && !c.usage.is_empty()).map(Hint::Usage);
+            let (name, bot) = name.split_once('@').map_or((name, None), |(name, bot)| (name, Some(bot)));
+            let meant = |c: &Command| match (&c.source, bot) {
+                (Source::Bot(b), Some(bot)) => b.username == bot,
+                (_, bot) => bot.is_none(),
+            };
+            return all.into_iter().find(|c| c.name == name && meant(c) && !c.usage.is_empty()).map(Hint::Usage);
         }
         let typed = fold(rest);
         let mut found: Vec<Command> =
@@ -156,7 +182,8 @@ fn hint(app: App, room: Room, text: &str, caret: usize) -> Option<Hint> {
         return (!found.is_empty()).then_some(Hint::Commands(found));
     }
     let (_, typed) = mention_before(text, caret)?;
-    room.load_members();
+    let crew = room.crew(app);
+    crew.load_members();
     let typed = fold(typed);
     let me = app.my_id();
     let fits = |m: &&Member| {
@@ -165,12 +192,12 @@ fn hint(app: App, room: Room, text: &str, caret: usize) -> Option<Hint> {
                 || fold(&m.user.display_name).split(' ').any(|w| w.starts_with(&typed)))
     };
     let mut people: Vec<UserBrief> =
-        room.members.with(|all| all.iter().flatten().filter(fits).take(8).map(|m| (&m.user).into()).collect());
-    if people.len() < 8 && !typed.is_empty() && room.has_more_members() {
-        if room.found.with(|(asked, _)| *asked != typed) {
-            room.find_members(typed.clone());
+        crew.members.with(|all| all.iter().flatten().filter(fits).take(8).map(|m| (&m.user).into()).collect());
+    if people.len() < 8 && !typed.is_empty() && crew.has_more_members() {
+        if crew.found.with(|(asked, _)| *asked != typed) {
+            crew.find_members(typed.clone());
         }
-        room.found.with(|(_, found)| {
+        crew.found.with(|(_, found)| {
             let new: Vec<UserBrief> =
                 found.iter().filter(fits).map(|m| (&m.user).into()).filter(|p| !people.contains(p)).collect();
             people.extend(new);
@@ -256,6 +283,10 @@ fn run_command(app: App, place: Place, command: Command, args: String) {
                     }
                 }
             });
+        }
+        (Source::Bot(_), _) => {
+            let text = format!("{} {args}", call_of(app, room, &command));
+            room.send(app, text.trim_end().to_owned(), None, thread_root, Vec::new());
         }
     }
 }
@@ -411,12 +442,17 @@ fn Editor(place: Place) -> impl IntoView {
         let assistant = room.chat.with_untracked(|c| c.kind == ChatKind::Assistant);
         if let Some((name, args)) = split_command(&text).filter(|(name, _)| !(assistant && *name == "ai")) {
             let found = untrack(|| commands(app, room)).into_iter().find(|c| c.name == name);
-            let Some(command) = found else {
-                return app.say(t!("There is no command /{name}. Type / to see what there is", name));
-            };
-            let args = args.to_owned();
-            desk.text.set(String::new());
-            return run_command(app, place, command, args);
+            match found {
+                // It goes out below. A bot may know commands that it has not told anybody about.
+                Some(Command { source: Source::Bot(_), .. }) => {}
+                None if room.chat.with_untracked(|c| c.bots) => {}
+                None => return app.say(t!("There is no command /{name}. Type / to see what there is", name)),
+                Some(command) => {
+                    let args = args.to_owned();
+                    desk.text.set(String::new());
+                    return run_command(app, place, command, args);
+                }
+            }
         }
         let text = if assistant { text.strip_prefix("/ai ").unwrap_or(&text).to_owned() } else { text };
         let uploads = desk.uploads.get_untracked();
@@ -455,7 +491,7 @@ fn Editor(place: Place) -> impl IntoView {
                     desk.text.set(String::new());
                     run_command(app, place, command, String::new());
                 } else {
-                    desk.text.set(format!("/{} ", command.name));
+                    desk.text.set(format!("{} ", call_of(app, room, &command)));
                 }
             }
             Some(Hint::People(list)) => {
@@ -523,7 +559,11 @@ fn Editor(place: Place) -> impl IntoView {
         }
     };
     let on_input = move |event: web_sys::Event| {
+        let begins = desk.text.with_untracked(String::is_empty);
         desk.text.set(event_target_value(&event));
+        if begins && desk.text.with_untracked(|t| t.starts_with('/')) {
+            room.load_commands();
+        }
         dismissed.set(false);
         chosen.set(0);
         sync_caret();
@@ -619,6 +659,7 @@ fn Editor(place: Place) -> impl IntoView {
 
     view! {
         <div class="composer">
+            <BotKeys place shown=nothing/>
             <Hints hints chosen pick/>
             <Ideas place/>
             <Context desk/>
@@ -720,6 +761,19 @@ fn Editor(place: Place) -> impl IntoView {
         </Show>
         <Show when=move || waiting.get()><WaitingList room open=waiting/></Show>
     }
+}
+
+/// Puts something into a field, where the cursor is.
+pub fn insert_at_caret(field: &'static str, text: RwSignal<String>, new: &str) {
+    let before = text.get_untracked();
+    let node = dom::element(field).and_then(|e| e.dyn_into::<HtmlTextAreaElement>().ok());
+    // Before anybody has been in the field, it goes to the end.
+    let at = node.and_then(|n| n.selection_end().ok().flatten()).filter(|at| *at > 0);
+    let at = at.map_or(before.len(), |at| byte_index(&before, at as usize));
+    let head = format!("{}{new}", &before[..at]);
+    let position = head.encode_utf16().count() as u32;
+    text.set(head + &before[at..]);
+    move_caret(field, position);
 }
 
 fn move_caret(field: &'static str, position: u32) {
@@ -850,11 +904,15 @@ fn Hints(
                                 Source::Plugin { icon, .. } => {
                                     view! { <i class="plugin-icon">{icon.clone()}</i> }.into_any()
                                 }
+                                Source::Bot(bot) => {
+                                    view! { <Avatar face=Face::from(bot) size=Size::Small/> }.into_any()
+                                }
                             };
                             let from = match c.source {
                                 Source::Ai => t!("Your AI").to_owned(),
                                 // Commands without a description show the name of the plugin there.
                                 Source::Plugin { name, .. } if name != c.about => name,
+                                Source::Bot(bot) => bot.name,
                                 _ => String::new(),
                             };
                             option(i, view! {
@@ -892,6 +950,39 @@ fn Hints(
             }
             .into_any(),
         })
+    }
+}
+
+/// In a chat with a bot alone, its commands are buttons, so that nobody has to know what to write.
+#[component]
+fn BotKeys(place: Place, shown: impl Fn() -> bool + Copy + Send + Sync + 'static) -> impl IntoView {
+    let app = use_app();
+    let room = place.room;
+    let alone =
+        room.chat.with_untracked(|c| c.peer.as_ref().is_some_and(|p| p.bot)) && place.thread_root.is_none();
+    let list = move || if alone && shown() { room.commands.get() } else { Vec::new() };
+    let press = move |command: Command| {
+        if command.usage.is_empty() {
+            run_command(app, place, command, String::new());
+        } else {
+            place.desk().text.set(format!("/{} ", command.name));
+            dom::focus(place.field());
+        }
+    };
+    view! {
+        <Show when=move || !list().is_empty()>
+            <div class="bot-keys" role="group" aria-label=t!("What the bot can do")>
+                {move || list().into_iter().take(8).map(|command| {
+                    let command = Command::from(command);
+                    let (name, about) = (command.name.clone(), command.about.clone());
+                    view! {
+                        <button type="button" class="btn small" title=about on:click=move |_| press(command.clone())>
+                            "/" {name}
+                        </button>
+                    }
+                }).collect_view()}
+            </div>
+        </Show>
     }
 }
 

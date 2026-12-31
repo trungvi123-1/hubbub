@@ -30,8 +30,8 @@ use crate::{
     state::{Answer, App, Outgoing, Overlay, Parcel, Room, Run, Whisper, set_reaction, timeline::Row, use_app},
     time,
     ui::{
-        Avatar, Closer, Confirm, Dialog, Face, Glyph, Hold, Icon, IconButton, MenuItem, Popover, Receipt, Rich,
-        RoomAvatar, Size, Spot, rich::is_only_emoji, tint,
+        Avatar, BotMark, Closer, Confirm, Dialog, Face, Glyph, Hold, Icon, IconButton, MenuItem, Popover, Receipt,
+        Rich, RoomAvatar, Size, Spot, rich::is_only_emoji, tint,
     },
     upload::{Upload, human_size},
 };
@@ -179,7 +179,9 @@ fn Speaker(room: Room, sender: Option<UserBrief>, kind: MessageKind, at: i64) ->
     };
     let id = sender.id;
     let role = move || {
-        room.members.with(|m| m.iter().flatten().find(|m| m.user.id == id).and_then(|m| role_name(m.role)))
+        room.crew(app)
+            .members
+            .with(|m| m.iter().flatten().find(|m| m.user.id == id).and_then(|m| role_name(m.role)))
     };
     let show = move |_| app.overlay.set(Some(Overlay::Person(id)));
     view! {
@@ -187,6 +189,7 @@ fn Speaker(room: Room, sender: Option<UserBrief>, kind: MessageKind, at: i64) ->
             on:click=show><Avatar face=Face::from(&sender) size=Size::Small/></button>
         <header class=format!("speaker {}", tint(id))>
             <b>{sender.name.clone()}</b>
+            {sender.bot.then(|| view! { <BotMark/> })}
             {move || role().map(|role| view! { <small class="role">{role}</small> })}
             <time>{time::clock(at)}</time>
         </header>
@@ -790,7 +793,9 @@ pub fn LiveAnswer(run: ArcRwSignal<Run>) -> impl IntoView {
         <section class="burst live" class:mine=mine>
             {by.map(|by| view! {
                 <span class="speaker-face"><Avatar face=Face::from(&by) size=Size::Small/></span>
-                <header class=format!("speaker {}", tint(by.id))><b>{by.name.clone()}</b></header>
+                <header class=format!("speaker {}", tint(by.id))>
+                    <b>{by.name.clone()}</b>{by.bot.then(|| view! { <BotMark/> })}
+                </header>
             })}
             <div class="sheet"><article class="msg">
                 <p class="origin"><Glyph icon=Icon::Ask/>{t!("AI is answering")}" "<small>{model}</small></p>
@@ -842,14 +847,11 @@ pub fn ForwardDialog(message: Message) -> impl IntoView {
     let id = message.id;
     let rooms = move || {
         let needle = hubbub_protocol::text::fold(&query.get());
-        app.order
+        app.everywhere
             .get()
             .into_iter()
-            .filter(|r| {
-                r.chat.with(|c| {
-                    c.can_post && (needle.is_empty() || hubbub_protocol::text::fold(&c.title).contains(&needle))
-                })
-            })
+            .filter(|r| r.chat.with(|c| c.can_post))
+            .filter(|r| needle.is_empty() || hubbub_protocol::text::fold(&app.full_title(*r)).contains(&needle))
             .take(40)
             .collect::<Vec<_>>()
     };
@@ -884,7 +886,7 @@ pub fn ForwardDialog(message: Message) -> impl IntoView {
                                 None => c.push(room.id),
                             })/>
                         <RoomAvatar room size=Size::Small/>
-                        <span>{move || room.chat.with(|c| c.title.clone())}</span>
+                        <span>{move || app.full_title(room)}</span>
                     </label>
                 </For>
             </div>

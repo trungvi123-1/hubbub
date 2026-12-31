@@ -236,7 +236,7 @@ impl User {
     }
 
     pub async fn chats(&self) -> Vec<Chat> {
-        self.get("/chats").await
+        self.get("/chats?spaces=true").await
     }
 
     pub async fn chat(&self, id: ChatId) -> Chat {

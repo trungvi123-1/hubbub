@@ -5,7 +5,6 @@ use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
     api,
-    route::Route,
     state::use_app,
     ui::{Avatar, Buzz, Empty, Face, Icon, Size},
 };
@@ -35,12 +34,15 @@ pub fn Invite(code: String) -> impl IntoView {
         }
         .into_any(),
         Some(Ok(card)) => {
-            let channel = card.kind == ChatKind::Channel;
             let count = i64::from(card.member_count);
-            let size = if channel {
-                tn!(count, "A channel with 1 member", "A channel with {n} members")
-            } else {
-                tn!(count, "A group with 1 member", "A group with {n} members")
+            let (size, action) = match card.kind {
+                ChatKind::Channel => {
+                    (tn!(count, "A channel with 1 member", "A channel with {n} members"), t!("Join the channel"))
+                }
+                ChatKind::Space => {
+                    (tn!(count, "A space with 1 member", "A space with {n} members"), t!("Join the space"))
+                }
+                _ => (tn!(count, "A group with 1 member", "A group with {n} members"), t!("Join the group")),
             };
             let (id, joined) = (card.id, card.joined);
             view! {
@@ -50,10 +52,12 @@ pub fn Invite(code: String) -> impl IntoView {
                     {(!card.about.is_empty()).then(|| view! { <p>{card.about.clone()}</p> })}
                     <p class="quiet">{size}</p>
                     {if joined {
-                        view! { <a class="btn primary" href=Route::chat(id).href()>{t!("You are already in. Open it")}</a> }.into_any()
+                        view! {
+                            <button type="button" class="btn primary" on:click=move |_| app.visit(id)>{t!("You are already in. Open it")}</button>
+                        }.into_any()
                     } else {
                         view! {
-                            <button type="button" class="btn primary" on:click=join>{if channel { t!("Join the channel") } else { t!("Join the group") }}</button>
+                            <button type="button" class="btn primary" on:click=join>{action}</button>
                         }.into_any()
                     }}
                 </section>

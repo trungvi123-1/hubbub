@@ -194,13 +194,16 @@ async fn about(app: &App, id: MessageId) -> ApiResult<()> {
          from messages m
          join chats c on c.id = m.chat_id
          join chat_members cm on cm.chat_id = m.chat_id and cm.user_id is distinct from m.sender_id
+         -- Muting a space mutes all of its channels.
+         left join chat_members sm on sm.chat_id = c.space_id and sm.user_id = cm.user_id
+         cross join lateral (select cm.muted or coalesce(sm.muted, false) as muted) quiet
          join sessions s on s.user_id = cm.user_id and s.expires_at > now()
          join push_subscriptions p on p.session_id = s.id
          where m.id = $1 and m.deleted_at is null and case
-             when m.thread_root is null and not cm.muted and c.member_count <= $2 then cm.last_read_seq < m.seq
+             when m.thread_root is null and not quiet.muted and c.member_count <= $2 then cm.last_read_seq < m.seq
              else exists (select 1 from activity a
                           where a.message_id = m.id and a.user_id = cm.user_id and a.read_at is null
-                            and (a.kind = 'mention' or not cm.muted)) end",
+                            and (a.kind = 'mention' or not quiet.muted)) end",
     )
     .bind(id)
     .bind(limits::LOUD_MAX)
@@ -211,7 +214,7 @@ async fn about(app: &App, id: MessageId) -> ApiResult<()> {
     }
     let message = messages::load(&mut *app.db.acquire().await?, None, id).await?;
     let group: Option<String> =
-        sqlx::query_scalar("select title from chats where id = $1 and kind in ('group', 'channel')")
+        sqlx::query_scalar("select full_title(c) from chats c where id = $1 and kind in ('group', 'channel')")
             .bind(message.chat_id)
             .fetch_optional(&app.db)
             .await?;

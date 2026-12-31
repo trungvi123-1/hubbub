@@ -33,7 +33,7 @@ impl Hit {
         match self {
             Self::Room(_) => t!("Chats"),
             Self::Person(_) => t!("People"),
-            Self::Place(_) => t!("Public groups and channels"),
+            Self::Place(_) => t!("Public groups, channels and spaces"),
             Self::Said(_) => t!("Messages"),
             Self::Page(..) => t!("Go to"),
         }
@@ -41,9 +41,9 @@ impl Hit {
 
     fn open(&self, app: App) {
         match self {
-            Self::Room(room) => app.go(Route::chat(room.id)),
+            Self::Room(room) => app.visit(room.id),
             Self::Person(user) => app.open_direct(user.id),
-            Self::Place(place) if place.joined => app.go(Route::chat(place.id)),
+            Self::Place(place) if place.joined => app.visit(place.id),
             Self::Place(place) => {
                 let id = place.id;
                 spawn_local(async move {
@@ -62,10 +62,11 @@ impl Hit {
     }
 }
 
-fn pages() -> [(Icon, &'static str, Route); 7] {
+fn pages() -> [(Icon, &'static str, Route); 8] {
     [
         (Icon::Bell, t!("Activity"), Route::Activity),
         (Icon::Plugin, t!("Plugins"), Route::Plugins),
+        (Icon::Bot, t!("Bots"), Route::Bots),
         (Icon::Code, t!("Plugin studio"), Route::Workshop(None)),
         (Icon::Ask, t!("Your AI"), Route::Settings(Some(Tab::Ai))),
         (Icon::Sun, t!("Appearance"), Route::Settings(Some(Tab::Look))),
@@ -154,12 +155,12 @@ pub fn Search(chat: Option<ChatId>) -> impl IntoView {
         let needle = fold(query.get().trim().trim_start_matches('@'));
         let mut hits: Vec<Hit> = Vec::new();
         if chat.is_none() {
-            let rooms = app.order.get().into_iter().filter(|r| {
-                r.chat.with(|c| {
-                    needle.is_empty()
-                        || fold(&c.title).contains(&needle)
-                        || c.peer.as_ref().is_some_and(|p| p.username.contains(&needle))
-                })
+            // Spaces only when somebody looks for them: they are always in sight.
+            let spaces = if needle.is_empty() { Vec::new() } else { app.spaces.get() };
+            let rooms = spaces.into_iter().chain(app.everywhere.get()).filter(|r| {
+                needle.is_empty()
+                    || fold(&app.full_title(*r)).contains(&needle)
+                    || r.chat.with(|c| c.peer.as_ref().is_some_and(|p| p.username.contains(&needle)))
             });
             hits.extend(rooms.take(if needle.is_empty() { 8 } else { 6 }).map(|r| Hit::Room(Box::new(r))));
             hits.extend(
@@ -218,7 +219,7 @@ pub fn Search(chat: Option<ChatId>) -> impl IntoView {
             _ => {}
         }
     };
-    let scope = chat.and_then(|id| app.room(id)).map(|r| r.chat.with_untracked(|c| c.title.clone()));
+    let scope = chat.and_then(|id| app.room_now(id)).map(|room| untrack(|| app.full_title(room)));
     let title = scope.map_or_else(|| t!("Search").to_owned(), |chat| t!("Search in {chat}", chat));
 
     view! {
@@ -274,12 +275,13 @@ pub fn Search(chat: Option<ChatId>) -> impl IntoView {
 
 #[component]
 fn HitRow(hit: Hit) -> impl IntoView {
+    let app = use_app();
     match hit {
         Hit::Room(room) => {
             let room = *room;
             view! {
                 <RoomAvatar room size=Size::Small/>
-                <span><b>{move || room.chat.with(|c| c.title.clone())}</b></span>
+                <span><b>{move || app.full_title(room)}</b></span>
                 <Show when=move || room.chat.with(|c| c.unread > 0)>
                     <span class="badge">{move || super::chat_list::short_count(room.chat.with(|c| c.unread))}</span>
                 </Show>
@@ -300,7 +302,7 @@ fn HitRow(hit: Hit) -> impl IntoView {
             view! { <span class="hit-icon"><Glyph icon/></span><span><b>{name}</b></span> }.into_any()
         }
         Hit::Said(hit) => {
-            let mine = hit.message.sender.as_ref().is_some_and(|s| s.id == use_app().my_id());
+            let mine = hit.message.sender.as_ref().is_some_and(|s| app.is_me(s.id));
             let who = if mine { t!("You") } else { hit.message.who() };
             // A direct chat is named after the other person already.
             let place = if who == hit.chat_title {

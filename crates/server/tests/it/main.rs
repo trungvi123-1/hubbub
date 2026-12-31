@@ -2,6 +2,7 @@
 
 mod ai;
 mod auth;
+mod bots;
 mod calls;
 mod cards;
 mod chat;
@@ -17,4 +18,5 @@ mod plugins;
 mod push;
 mod search;
 mod secret;
+mod spaces;
 mod widgets;

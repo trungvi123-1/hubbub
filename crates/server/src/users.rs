@@ -32,7 +32,7 @@ pub fn routes() -> Router<App> {
 /// The columns that make a [`User`], with the `users` table called `u`.
 macro_rules! user_columns {
     () => {
-        "u.id, u.username, u.display_name, u.bio, u.avatar_id, u.last_seen_at,
+        "u.id, u.username, u.display_name, u.bio, u.avatar_id, u.last_seen_at, u.is_bot,
          coalesce(u.online_until > now(), false) as online"
     };
 }
@@ -46,6 +46,7 @@ pub struct UserRow {
     pub bio: String,
     pub avatar_id: Option<FileId>,
     pub last_seen_at: Option<DateTime<Utc>>,
+    pub is_bot: bool,
     pub online: bool,
 }
 
@@ -59,6 +60,7 @@ impl From<UserRow> for User {
             avatar: row.avatar_id,
             online: row.online,
             last_seen: row.last_seen_at.map(millis),
+            bot: row.is_bot,
         }
     }
 }
@@ -125,22 +127,27 @@ async fn update_me(State(app): State<App>, auth: Auth, Json(req): Json<UpdatePro
     .execute(&app.db)
     .await?;
 
-    // People who have a direct chat with me see the new name and picture right away.
+    show_change(&app, auth.user).await?;
+    load_me(&app, auth.user).await.map(Json)
+}
+
+/// Whoever has a direct chat with this account sees its new name and picture right away.
+pub async fn show_change(app: &App, user: UserId) -> ApiResult<()> {
     let chats: Vec<hubbub_protocol::ChatId> = sqlx::query_scalar(
         "select c.id from chats c join chat_members m on m.chat_id = c.id
          where m.user_id = $1 and c.kind = 'direct'",
     )
-    .bind(auth.user)
+    .bind(user)
     .fetch_all(&app.db)
     .await?;
     for chat in chats {
         let frame = hubbub_protocol::event::ServerFrame::ChatChanged { chat_id: chat };
         app.tell(Note::Members { chat, except: None, frame }).await;
     }
-    load_me(&app, auth.user).await.map(Json)
+    Ok(())
 }
 
-/// People I share a direct chat or a group with, most recent first. Channels do not make people acquainted.
+/// People I share a direct chat or a group with, most recent first. Channels and crowds do not make people acquainted.
 async fn acquaintances(app: &App, me: UserId) -> ApiResult<Vec<User>> {
     let rows: Vec<UserRow> = sqlx::query_as(concat!(
         "select ",
@@ -148,13 +155,15 @@ async fn acquaintances(app: &App, me: UserId) -> ApiResult<Vec<User>> {
         " from users u
           join (select other.user_id, max(c.last_message_at) as at
                   from chat_members mine
-                  join chats c on c.id = mine.chat_id and c.kind in ('direct', 'group')
+                  join chats c on c.id = mine.chat_id and c.kind in ('direct', 'group') and c.member_count <= $2
                   join chat_members other on other.chat_id = c.id and other.user_id <> $1
                  where mine.user_id = $1
                  group by other.user_id) known on known.user_id = u.id
+          where not u.is_bot or exists (select 1 from bots b where b.user_id = u.id and b.owner_id = $1)
           order by known.at desc, u.display_name limit 20"
     ))
     .bind(me)
+    .bind(limits::CROWD)
     .fetch_all(&app.db)
     .await?;
     Ok(rows.into_iter().map(User::from).collect())
@@ -183,6 +192,8 @@ async fn search(
         " from users u
           where u.id <> $1 and (u.username like $2 || '%' or u.search_text like $2 || '%'
                                 or u.search_text like '% ' || $2 || '%')
+            and (not u.is_bot
+                 or exists (select 1 from bots b where b.user_id = u.id and (b.public or b.owner_id = $1)))
           order by (u.username = $3) desc, length(u.search_text) limit 20"
     ))
     .bind(auth.user)

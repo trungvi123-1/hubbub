@@ -6,6 +6,7 @@ use leptos::{prelude::*, task::spawn_local};
 use super::{Avatar, Dialog, Face, Size};
 use crate::{
     api,
+    screens::bots::BotCardView,
     state::{App, Overlay, use_app},
     time,
 };
@@ -38,6 +39,9 @@ pub fn PersonCard(id: UserId) -> impl IntoView {
     });
     let body = move || {
         user.get().map(|user| {
+            if user.bot {
+                return view! { <BotCardView id/> }.into_any();
+            }
             let (online, seen) = app.presence_of(&user);
             view! {
                 <div class="card-person">
@@ -53,6 +57,7 @@ pub fn PersonCard(id: UserId) -> impl IntoView {
                     </Show>
                 </div>
             }
+            .into_any()
         })
     };
     view! { <Dialog title=t!("Profile") kind="small" on_close=move |()| app.overlay.set(None)>{body}</Dialog> }

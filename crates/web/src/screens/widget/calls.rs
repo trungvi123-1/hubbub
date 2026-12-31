@@ -28,7 +28,7 @@ use crate::{
     dom, prefs,
     route::Route,
     screens::composer::Place,
-    state::{App, Overlay, Sketch, timeline::Timeline},
+    state::{App, Overlay, Room, Sketch, timeline::Timeline},
     upload,
 };
 
@@ -536,8 +536,13 @@ impl Host {
                 return app.finished(&run).await.map(Value::from).map_err(|message| fail("ai", message));
             }
             Call::Chats {} => {
-                let chats = app.order.get_untracked();
-                return Ok(chats.iter().map(|room| room.chat.with_untracked(describe_chat)).collect());
+                let chats = app.everywhere.get_untracked();
+                let describe = |room: &Room| {
+                    let mut chat = room.chat.with_untracked(describe_chat);
+                    chat["title"] = untrack(|| app.full_title(*room)).into();
+                    chat
+                };
+                return Ok(chats.iter().map(describe).collect());
             }
             Call::Search { text } => {
                 let hits: Vec<SearchHit> = api::get(&format!("/search?q={}", api::encode(&text))).await?;
@@ -552,13 +557,7 @@ impl Host {
             Call::OpenPerson { person } => app.overlay.set(Some(Overlay::Person(person))),
             Call::UpdateChat(changes) => self.update_chat(changes).await?,
             Call::CreateGroup { title, people } => {
-                let request = CreateChat {
-                    kind: ChatKind::Group,
-                    title,
-                    about: String::new(),
-                    handle: None,
-                    members: people,
-                };
+                let request = CreateChat { title, members: people, ..CreateChat::new(ChatKind::Group) };
                 let chat: Chat = api::post("/chats", &request).await?;
                 let created = describe_chat(&chat);
                 app.open(chat);

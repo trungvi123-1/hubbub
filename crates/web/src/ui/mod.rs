@@ -12,7 +12,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Notification, NotificationPermission};
 
 pub use self::{
-    avatar::{Avatar, Face, RoomAvatar, Size, tint},
+    avatar::{Avatar, Face, RoomAvatar, Size, sign_of, tint},
     float::{Closer, Confirm, Dialog, Hold, MenuItem, Popover, Spot, Toasts},
     icon::{Buzz, Glyph, GoogleMark, Icon, Receipt, Wordmark},
     rich::Rich,
@@ -77,6 +77,29 @@ pub fn Segments(
                 })
                 .collect_view()}
         </div>
+    }
+}
+
+/// Stands next to the name of a bot, so that nobody takes it for a person.
+#[component]
+pub fn BotMark() -> impl IntoView {
+    view! { <small class="bot-mark">{t!("bot")}</small> }
+}
+
+/// One of a few choices that need a word of explanation.
+#[component]
+pub fn Choice(
+    icon: Icon,
+    #[prop(into)] name: String,
+    #[prop(into)] about: String,
+    #[prop(into)] on: Signal<bool>,
+    on_pick: impl Fn() + 'static,
+) -> impl IntoView {
+    view! {
+        <button type="button" class="choice" role="radio" aria-checked=move || on.get().to_string() on:click=move |_| on_pick()>
+            <Glyph icon/>
+            <span><b>{name}</b><small>{about}</small></span>
+        </button>
     }
 }
 

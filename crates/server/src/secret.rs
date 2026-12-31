@@ -82,7 +82,13 @@ async fn list(State(app): State<App>, auth: Auth) -> ApiResult<Json<Vec<SecretCh
             .map(|(_, id, text, at)| Sealed { id: *id, text: text.clone(), at: millis(*at) })
             .collect(),
         id: row.id,
-        peer: UserBrief { id: row.peer_id, username: row.username, name: row.display_name, avatar: row.avatar_id },
+        peer: UserBrief {
+            id: row.peer_id,
+            username: row.username,
+            name: row.display_name,
+            avatar: row.avatar_id,
+            bot: false,
+        },
         mine: row.mine,
         offer: row.offer.0,
         reply: row.reply.map(|r| r.0),
@@ -100,7 +106,7 @@ async fn start(State(app): State<App>, auth: Auth, Json(req): Json<StartSecret>)
     let known: bool = sqlx::query_scalar(
         "select exists (select 1 from chats c
              join chat_members a on a.chat_id = c.id and a.user_id = $1
-             join chat_members b on b.chat_id = c.id and b.user_id = $2
+             join chat_members b on b.chat_id = c.id and b.user_id = $2 and not b.bot
              where c.kind = 'direct')",
     )
     .bind(auth.user)

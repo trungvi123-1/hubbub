@@ -30,6 +30,7 @@ use crate::{
         provider::{Ask, Effort, Turn},
     },
     auth::Auth,
+    bots::{self, work::Spot},
     bus,
     chats::Access,
     error::{ApiError, ApiResult, Json},
@@ -206,6 +207,7 @@ pub async fn send_card(
         app: app.clone(),
         actor: auth.user,
         owner: auth.user,
+        pays: auth.user,
         granted: Vec::new(),
         store: widget.shelf(),
         place: None,
@@ -276,6 +278,7 @@ async fn run_and_post(
         app: app.clone(),
         actor: auth.user,
         owner: auth.user,
+        pays: auth.user,
         store: plugin.shelf(),
         granted: plugin.granted,
         place: access.ai_allowed.then_some(place),
@@ -291,6 +294,63 @@ async fn run_and_post(
 enum Origin {
     Plugin(Option<Uuid>),
     Widget { source: String, reply_to: Option<MessageId> },
+    Bot { install: Option<Uuid>, reply_to: Option<MessageId> },
+}
+
+// ---- Through a bot ----
+
+/// Somebody uses a plugin that a bot carries. They do not have to install anything.
+pub struct BotCall<'a> {
+    pub bot: UserId,
+    /// Whose AI the plugin uses, if it does.
+    pub pays: UserId,
+    pub actor: UserId,
+    pub plugin: Uuid,
+    pub name: &'a str,
+    pub args: &'a str,
+    pub spot: Spot,
+}
+
+/// The plugin of a bot that has this command.
+pub async fn carried(app: &App, bot: UserId, command: &str) -> ApiResult<Option<Uuid>> {
+    let rows: Vec<(Uuid, Sql<Manifest>)> = sqlx::query_as(
+        "select i.plugin_id, v.manifest from plugin_installs i
+         join plugin_versions v on v.plugin_id = i.plugin_id and v.version = i.version
+         where i.user_id = $1 and i.enabled order by i.installed_at",
+    )
+    .bind(bot)
+    .fetch_all(&app.db)
+    .await?;
+    let has_it = |manifest: &Manifest| manifest.commands.iter().any(|c| c.name == command);
+    Ok(rows.into_iter().find(|(_, manifest)| has_it(manifest)).map(|(id, _)| id))
+}
+
+/// Posts what the plugin makes of it in the name of the bot. Returns what it only says to whoever has called it.
+pub async fn command_as_bot(app: &App, access: &Access, call: BotCall<'_>) -> ApiResult<Option<String>> {
+    app.limiter.check(limiter::PLUGIN, call.actor)?;
+    let plugin = Installed::mine(app, call.bot, call.plugin).await?;
+    let (reader, install) = (locale::current(), plugin.install);
+    let via = plugin.via(reader);
+    let event = PluginEvent::Command { name: call.name.to_owned(), args: call.args.to_owned() };
+    let input = invocation(app, (call.actor, call.bot), access.kind, reader, event, Value::Null).await?;
+    let place = Place { chat_id: call.spot.chat, thread_root: call.spot.thread_root };
+    let services = Desk {
+        app: app.clone(),
+        // The owner of the bot has agreed to what the plugin may do, for everybody in its chats.
+        actor: call.bot,
+        owner: call.bot,
+        pays: call.pays,
+        store: plugin.shelf(),
+        granted: plugin.granted,
+        place: access.ai_allowed.then_some(place),
+        ai_calls: 0,
+    };
+    let report = app.plugins.run(plugin.code, input, services.open()).await;
+    let output = report.result.map_err(|e| failed(&plugin.manifest, e))?;
+    let origin = Origin::Bot { install, reply_to: call.spot.reply_to };
+    let posted = post(app, call.bot, place, via, origin, reader, &output).await?;
+    // A bot has no box to put a draft into, so it says it.
+    Ok(output.whisper.or(output.draft).or(output.toast).filter(|_| posted.is_none()))
 }
 
 async fn post(
@@ -309,6 +369,7 @@ async fn post(
     let (install, source, reply_to) = match origin {
         Origin::Plugin(install) => (install, None, None),
         Origin::Widget { source, reply_to } => (None, Some(source), reply_to),
+        Origin::Bot { install, reply_to } => (install, None, reply_to),
     };
     let mut tx = app.db.begin().await?;
     let draft = Draft {
@@ -392,6 +453,7 @@ pub async fn card_action(
             app: app.clone(),
             actor: auth.user,
             owner: plugin.owner,
+            pays: plugin.owner,
             granted: plugin.granted.clone(),
             store: plugin.shelf(),
             place: access.ai_allowed.then_some(place),
@@ -453,6 +515,7 @@ pub async fn preview(
         app: app.clone(),
         actor: auth.user,
         owner: auth.user,
+        pays: auth.user,
         granted: manifest.permissions,
         store: Shelf::Memory(HashMap::new()),
         place: None,
@@ -485,6 +548,8 @@ struct Desk {
     app: App,
     actor: UserId,
     owner: UserId,
+    /// Whose AI it is. For a bot, that is the person who has made it.
+    pays: UserId,
     granted: Vec<Permission>,
     store: Shelf,
     /// Where messages may be read. Empty in trial runs and where the chat does not allow it.
@@ -535,7 +600,10 @@ impl Desk {
             return Err(ApiError::invalid(t!("The question for the AI is empty or too long")));
         }
         self.app.limiter.check(limiter::AI, self.owner)?;
-        let my = ai::unlock(&self.app, self.owner, None).await?;
+        if self.pays != self.owner && bots::work::count_answer(&self.app, self.owner).await? > 0 {
+            return Err(ApiError::invalid(t!("That was all I can answer today. Ask me again tomorrow")));
+        }
+        let my = ai::unlock(&self.app, self.pays, None).await?;
         let ask = Ask {
             system:
                 "You are answering a plugin in a chat app. Answer in exactly the format it asks for, without any \
@@ -549,7 +617,7 @@ impl Desk {
         let (text, answer) = timeout(Duration::from_secs(90), my.provider.answer_whole(&my.model, &ask))
             .await
             .map_err(|_| ai::provider::AiError::Timeout)??;
-        ai::record_usage(&self.app, self.owner, &my, answer.usage).await;
+        ai::record_usage(&self.app, self.pays, &my, answer.usage).await;
         Ok(text.trim().to_owned())
     }
 

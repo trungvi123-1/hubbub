@@ -28,6 +28,7 @@ use sqlx::{FromRow, types::Json as Sql};
 
 use crate::{
     auth::Auth,
+    bots,
     error::{ApiError, ApiResult, Json},
     limiter,
     state::{App, millis},
@@ -59,7 +60,7 @@ pub fn routes() -> Router<App> {
         .route("/plugins/{id}/install", patch(toggle).post(install).delete(uninstall))
         .route("/plugins/wasm", post(create_wasm).layer(DefaultBodyLimit::max(limits::PLUGIN_WASM_MAX)))
         .route("/plugins/{id}/wasm", put(revise_wasm).layer(DefaultBodyLimit::max(limits::PLUGIN_WASM_MAX)))
-        .route("/chats/{id}/commands", post(run::command))
+        .route("/chats/{id}/commands", post(run::command).get(bots::commands))
         .route("/chats/{id}/cards", post(run::send_card))
         .route("/messages/{id}/card", get(run::card_source).post(run::card_action))
         .route("/messages/{id}/plugin", post(run::message_action))
@@ -95,7 +96,7 @@ impl PluginRow {
             mine: self.author_id == Some(viewer),
             author: match (self.author_id, self.author_username, self.author_name) {
                 (Some(id), Some(username), Some(name)) => {
-                    Some(UserBrief { id, username, name, avatar: self.author_avatar })
+                    Some(UserBrief { id, username, name, avatar: self.author_avatar, bot: false })
                 }
                 _ => None,
             },
@@ -138,7 +139,7 @@ async fn load(app: &App, viewer: UserId, only: Option<Uuid>, search: &str) -> Ap
     Ok(rows.into_iter().map(|row| row.into_info(viewer)).collect())
 }
 
-async fn load_one(app: &App, viewer: UserId, id: Uuid) -> ApiResult<PluginInfo> {
+pub async fn load_one(app: &App, viewer: UserId, id: Uuid) -> ApiResult<PluginInfo> {
     load(app, viewer, Some(id), "")
         .await?
         .pop()
@@ -336,9 +337,16 @@ async fn install(
     Json(req): Json<InstallPlugin>,
 ) -> ApiResult<Json<PluginInfo>> {
     let plugin = load_one(&app, auth.user, id).await?;
+    install_for(&app, auth.user, &plugin, &req.grant).await?;
+    announce(&app, auth.user).await;
+    load_one(&app, auth.user, id).await.map(Json)
+}
+
+/// Installs a plugin for a person, or for a bot.
+pub async fn install_for(app: &App, user: UserId, plugin: &PluginInfo, grant: &[Permission]) -> ApiResult<()> {
     // Only what the plugin actually asks for can be granted.
     let granted: Vec<Permission> =
-        plugin.manifest.permissions.iter().filter(|p| req.grant.contains(p)).cloned().collect();
+        plugin.manifest.permissions.iter().filter(|p| grant.contains(p)).cloned().collect();
     let mut tx = app.db.begin().await?;
     let is_new: bool = sqlx::query_scalar(
         "insert into plugin_installs (id, user_id, plugin_id, version, granted) values ($1, $2, $3, $4, $5)
@@ -347,18 +355,20 @@ async fn install(
          returning xmax = 0",
     )
     .bind(Uuid::now_v7())
-    .bind(auth.user)
-    .bind(id)
+    .bind(user)
+    .bind(plugin.id)
     .bind(plugin.version)
     .bind(Sql(granted))
     .fetch_one(&mut *tx)
     .await?;
     if is_new {
-        sqlx::query("update plugins set installs = installs + 1 where id = $1").bind(id).execute(&mut *tx).await?;
+        sqlx::query("update plugins set installs = installs + 1 where id = $1")
+            .bind(plugin.id)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
-    announce(&app, auth.user).await;
-    load_one(&app, auth.user, id).await.map(Json)
+    Ok(())
 }
 
 async fn toggle(
@@ -381,20 +391,25 @@ async fn toggle(
 }
 
 async fn uninstall(State(app): State<App>, auth: Auth, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    uninstall_for(&app, auth.user, id).await?;
+    announce(&app, auth.user).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn uninstall_for(app: &App, user: UserId, plugin: Uuid) -> ApiResult<()> {
     let mut tx = app.db.begin().await?;
     let done = sqlx::query("delete from plugin_installs where user_id = $1 and plugin_id = $2")
-        .bind(auth.user)
-        .bind(id)
+        .bind(user)
+        .bind(plugin)
         .execute(&mut *tx)
         .await?;
     if done.rows_affected() == 0 {
         return Err(not_installed());
     }
     sqlx::query("update plugins set installs = greatest(installs - 1, 0) where id = $1")
-        .bind(id)
+        .bind(plugin)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    announce(&app, auth.user).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }

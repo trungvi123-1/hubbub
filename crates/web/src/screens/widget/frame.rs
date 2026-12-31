@@ -56,10 +56,11 @@ pub enum Shown {
 
 /// The colors and fonts of the app, under the names widgets know them by.
 fn look() -> Value {
+    // A widget lies on the second sheet, so what stands out from it is the third.
     const COLORS: [(&str, &str); 15] = [
-        ("bg", "paper"),
-        ("surface", "paper-2"),
-        ("surface-2", "paper-3"),
+        ("bg", "paper-2"),
+        ("surface", "paper-3"),
+        ("surface-2", "paper-4"),
         ("text", "ink"),
         ("muted", "muted"),
         ("border", "rule"),

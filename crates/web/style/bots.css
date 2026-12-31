@@ -1,0 +1,63 @@
+/* ---- Bots ---- */
+.bot-mark { display: inline-block; padding: 0.1em 0.5em; border-radius: var(--radius-small); background: var(--color-fill-2); color: var(--color-ink-2); font-family: var(--font-body); font-size: var(--text-xs); font-weight: 550; line-height: 1.35; vertical-align: 0.12em; }
+.bots .person { padding-block: var(--space-xs); }
+.bots .person > .icon { flex: none; color: var(--color-muted); }
+.bot-commands { display: grid; gap: var(--space-2xs); width: 100%; margin-block: var(--space-xs); font-size: var(--text-sm); text-align: left; }
+.bot-commands li { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-fill); }
+.bot-commands code { color: var(--color-accent); font-family: var(--font-mono); font-size: 0.9em; }
+.bot-commands span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-2); }
+.card-person .actions { justify-content: center; }
+.card-person .link:disabled { color: var(--color-muted); text-decoration: none; cursor: default; }
+
+/* The page of one bot */
+.bar .back.always { display: inline-grid; }
+.saving { min-width: 0; font-size: var(--text-sm); color: var(--color-muted); }
+.saving b { font-weight: 550; }
+.bot-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-md); }
+.bot-top h2 { margin: 0; font-size: var(--text-xl); }
+.bot-top .actions { grid-column: 1 / -1; }
+.bot-trouble { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sheet); background: var(--color-accent-soft); font-size: var(--text-sm); }
+.bot-trouble > .icon { flex: none; }
+.bot-trouble p { flex: 1; min-width: 0; display: grid; }
+.bot-trouble b { font-weight: 600; }
+.rules { display: grid; gap: var(--space-sm); }
+.rule { display: grid; gap: var(--space-sm); padding: var(--space-md); border: 1px solid var(--color-outline); border-radius: var(--radius-sheet); background: var(--color-paper-2); }
+.rule footer { display: flex; align-items: center; gap: var(--space-2xs); }
+.rule footer p { flex: 1; min-width: 0; font-size: var(--text-sm); }
+/* As tall as what is in them, where the browser can do that */
+.rule textarea.input, #bot-welcome { min-height: 4rem; max-height: 24rem; field-sizing: content; }
+.says { display: grid; gap: var(--space-xs); }
+.says .field:not(:first-child) { font-size: 0; gap: 0; }
+.say { display: flex; align-items: flex-start; gap: var(--space-xs); }
+.say > .input { flex: 1; min-width: 0; }
+.say > .btn { min-height: 2.5rem; }
+.field.narrow { max-width: 14rem; }
+.alarms { display: grid; gap: var(--space-xs); }
+.alarms li { display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border: 1px solid var(--color-outline); border-radius: var(--radius-sheet); background: var(--color-paper-2); }
+.alarms time { min-width: 4.75rem; margin-right: var(--space-xs); font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.alarms p { flex: 1; min-width: 0; display: grid; }
+.alarms :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alarms b { font-weight: 550; }
+.alarms small { color: var(--color-muted); }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2xs); }
+.days button { min-height: 2.5rem; padding: 0; text-align: center; border: 1px solid var(--color-outline); border-radius: var(--radius-control); background: var(--color-fill); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 550; }
+.days button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-accent-ink); }
+@media (hover: hover) { .days button[aria-pressed="false"]:hover { background: var(--color-fill-2); } }
+fieldset.field { margin: 0; padding: 0; border: 0; }
+fieldset.field legend { padding: 0; margin-bottom: var(--space-2xs); }
+.bot-program summary { width: fit-content; margin-top: var(--space-md); border-radius: var(--radius-small); color: var(--color-accent); font-weight: 550; cursor: pointer; }
+.bot-program > :not(summary) { margin-top: var(--space-sm); }
+.new-key { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2xs) var(--space-xs); }
+.new-key .input { font-family: var(--font-mono); font-size: var(--text-sm); }
+.new-key .btn { min-height: 2.5rem; }
+.new-key p { grid-column: 1 / -1; font-size: var(--text-sm); }
+.dialog.wide { width: min(48rem, calc(100% - 2 * var(--space-md))); }
+
+/* What a bot can do, right above the field in a chat with it */
+.bot-keys { display: flex; flex-wrap: wrap; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-2xs) var(--space-xs); }
+
+@media (max-width: 40rem) {
+  .dialog.wide { width: 100%; }
+  .bot-top .actions .btn { flex: 1 1 auto; }
+  .rule { padding: var(--space-sm); }
+}

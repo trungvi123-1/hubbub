@@ -1,4 +1,4 @@
-//! The left column: the chat list.
+//! The left column: the chat list, or the channels of the open space.
 
 use std::cmp::Reverse;
 
@@ -11,7 +11,7 @@ use hubbub_protocol::{
 use leptos::{prelude::*, task::spawn_local};
 use web_sys::{Notification, NotificationPermission};
 
-use super::{call::CallItems, secret::SecretRow, settings::turn_on_alerts};
+use super::{call::CallItems, secret::SecretRow, settings::turn_on_alerts, space::ChannelList};
 use crate::{
     api, dom, outside, prefs,
     route::{Route, Tab},
@@ -63,7 +63,21 @@ struct Row {
 }
 
 #[component]
-pub fn ChatList() -> impl IntoView {
+pub fn Rail() -> impl IntoView {
+    let app = use_app();
+    view! {
+        <nav class="rail" aria-label=t!("Chats")>
+            // The chat list stays as it is while a space is open, so that it is where I left it.
+            <div class="rail-list" hidden=move || app.place.with(Option::is_some)><ChatList/></div>
+            {move || app.place.get().map(|id| view! { <ChannelList id/> })}
+            <Nudge/>
+            <Footer/>
+        </nav>
+    }
+}
+
+#[component]
+fn ChatList() -> impl IntoView {
     let app = use_app();
     let filter = RwSignal::new(Filter::All);
     // Newest first.
@@ -104,67 +118,63 @@ pub fn ChatList() -> impl IntoView {
     let activity = move || app.me.with(|m| m.as_ref().map_or(0, |m| m.unread_activity));
 
     view! {
-        <nav class="rail" aria-label=t!("Chats")>
-            <header class="rail-head">
-                <a href="/" class="home" aria-label=t!("Home")><Wordmark/></a>
-                <a class="icon-btn" href=Route::Activity.href() title=t!("Activity")
-                    aria-label=move || match activity() {
-                        0 => t!("Activity").to_owned(),
-                        n => tn!(n, "Activity, 1 new", "Activity, {n} new"),
-                    }>
-                    <Glyph icon=Icon::Bell/>
-                    <Show when=move || (activity() > 0)><span class="badge">{move || short_count(activity().into())}</span></Show>
-                </a>
-                <IconButton icon=Icon::Compose label=t!("New chat")
-                    on_click=move |_| app.overlay.set(Some(Overlay::NewChat))/>
-            </header>
-            <button type="button" class="rail-search" on:click=move |_| app.overlay.set(Some(Overlay::Search { chat: None }))>
-                <Glyph icon=Icon::Search/>
-                <span>{t!("Search people and messages")}</span>
-                <kbd>"Ctrl K"</kbd>
-            </button>
-            <div class="tabs" role="tablist" aria-label=t!("Filter the list")>
-                {Filter::tabs()
-                    .into_iter()
-                    .map(|(tab, label)| view! {
-                        <button type="button" role="tab" aria-selected=move || (filter.get() == tab).to_string()
-                            on:click=move |_| filter.set(tab)>{label}</button>
-                    })
-                    .collect_view()}
-            </div>
-            <div class="rooms" role="tabpanel">
-                <Show when=move || app.rooms_loaded.get() fallback=|| view! { <Skeleton rows=7/> }>
-                    <For each=move || rooms.get() key=|row| row.id let:row>
-                        {if row.secret {
-                            view! { <SecretRow id=row.id/> }.into_any()
-                        } else {
-                            app.room_now(row.id).map(|room| view! { <RoomRow room/> }).into_any()
-                        }}
-                    </For>
-                    <Show when=move || rooms.with(Vec::is_empty)>
-                        <Empty icon=Icon::Chat title=t!("Nothing here yet") text=match filter.get() {
-                            Filter::Unread => t!("You have read everything."),
-                            Filter::Groups => t!("Create a group to talk to several people at once."),
-                            Filter::Channels => t!("In a channel, a few people post and many read along."),
-                            _ => t!("Find someone by name and send the first message."),
-                        }/>
-                    </Show>
-                    <Show when=move || (archived() > 0)>
-                        <button type="button" class="archive" on:click=move |_| filter.update(|f| {
-                            *f = if *f == Filter::Archived { Filter::All } else { Filter::Archived };
-                        })>
-                            {move || if filter.get() == Filter::Archived {
-                                t!("Back to the list").to_owned()
-                            } else {
-                                t!("Archived ({n})", n = archived())
-                            }}
-                        </button>
-                    </Show>
+        <header class="rail-head">
+            <a href="/" class="home" aria-label=t!("Home")><Wordmark/></a>
+            <a class="icon-btn" href=Route::Activity.href() title=t!("Activity")
+                aria-label=move || match activity() {
+                    0 => t!("Activity").to_owned(),
+                    n => tn!(n, "Activity, 1 new", "Activity, {n} new"),
+                }>
+                <Glyph icon=Icon::Bell/>
+                <Show when=move || (activity() > 0)><span class="badge">{move || short_count(activity().into())}</span></Show>
+            </a>
+            <IconButton icon=Icon::Compose label=t!("New chat")
+                on_click=move |_| app.overlay.set(Some(Overlay::NewChat { space: false }))/>
+        </header>
+        <button type="button" class="rail-search" on:click=move |_| app.overlay.set(Some(Overlay::Search { chat: None }))>
+            <Glyph icon=Icon::Search/>
+            <span>{t!("Search people and messages")}</span>
+            <kbd>"Ctrl K"</kbd>
+        </button>
+        <div class="tabs" role="tablist" aria-label=t!("Filter the list")>
+            {Filter::tabs()
+                .into_iter()
+                .map(|(tab, label)| view! {
+                    <button type="button" role="tab" aria-selected=move || (filter.get() == tab).to_string()
+                        on:click=move |_| filter.set(tab)>{label}</button>
+                })
+                .collect_view()}
+        </div>
+        <div class="rooms" role="tabpanel">
+            <Show when=move || app.rooms_loaded.get() fallback=|| view! { <Skeleton rows=7/> }>
+                <For each=move || rooms.get() key=|row| row.id let:row>
+                    {if row.secret {
+                        view! { <SecretRow id=row.id/> }.into_any()
+                    } else {
+                        app.room_now(row.id).map(|room| view! { <RoomRow room/> }).into_any()
+                    }}
+                </For>
+                <Show when=move || rooms.with(Vec::is_empty)>
+                    <Empty icon=Icon::Chat title=t!("Nothing here yet") text=match filter.get() {
+                        Filter::Unread => t!("You have read everything."),
+                        Filter::Groups => t!("Create a group to talk to several people at once."),
+                        Filter::Channels => t!("In a channel, a few people post and many read along."),
+                        _ => t!("Find someone by name and send the first message."),
+                    }/>
                 </Show>
-            </div>
-            <Nudge/>
-            <Footer/>
-        </nav>
+                <Show when=move || (archived() > 0)>
+                    <button type="button" class="archive" on:click=move |_| filter.update(|f| {
+                        *f = if *f == Filter::Archived { Filter::All } else { Filter::Archived };
+                    })>
+                        {move || if filter.get() == Filter::Archived {
+                            t!("Back to the list").to_owned()
+                        } else {
+                            t!("Archived ({n})", n = archived())
+                        }}
+                    </button>
+                </Show>
+            </Show>
+        </div>
     }
 }
 
@@ -208,6 +218,15 @@ fn Nudge() -> impl IntoView {
         settle();
     };
     move || {
+        if app.newer.with(Option::is_some) {
+            let update = view! {
+                <aside class="nudge">
+                    <p>{t!("There is a new version of Hubbub.")}</p>
+                    <button type="button" class="btn small" on:click=move |_| dom::reload()>{t!("Reload")}</button>
+                </aside>
+            };
+            return Some(update.into_any());
+        }
         what().map(|(text, button)| {
             view! {
                 <aside class="nudge">
@@ -216,6 +235,7 @@ fn Nudge() -> impl IntoView {
                     <IconButton icon=Icon::Close label=t!("Close") on_click=move |_| settle()/>
                 </aside>
             }
+            .into_any()
         })
     }
 }
@@ -251,6 +271,7 @@ fn Footer() -> impl IntoView {
                 <Glyph icon=Icon::Plugin/>
                 <Show when=move || (updates() > 0)><span class="badge">{updates}</span></Show>
             </a>
+            <a class="icon-btn" href=Route::Bots.href() title=t!("Bots") aria-label=t!("Bots")><Glyph icon=Icon::Bot/></a>
             <a class="icon-btn" href=Route::Settings(None).href() title=t!("Settings") aria-label=t!("Settings")>
                 <Glyph icon=Icon::Sliders/>
             </a>
@@ -366,7 +387,7 @@ pub fn RoomMenu(room: Room, open: RwSignal<Option<Spot>>) -> impl IntoView {
             {move || {
                 let (pinned, muted, archived, unread) =
                     room.chat.with(|c| (c.pinned, c.muted, c.archived, c.unread > 0));
-                let peer = room.chat.with(|c| c.peer.as_ref().filter(|_| can_be_secret()).map(UserBrief::from));
+                let peer = room.chat.with(|c| c.peer.as_ref().filter(|p| can_be_secret() && !p.bot).map(UserBrief::from));
                 view! {
                     <div class="narrow-only">
                         <CallItems room/>

@@ -1,28 +1,30 @@
-//! Starting something new: a direct chat, a group, a channel, or finding a public place.
+//! Starting something new: a direct chat, a group, a channel, a space, or finding a public place.
 
 use hubbub_protocol::{
-    UserId,
-    chat::{Chat, ChatCard, ChatKind, CreateChat},
+    ChatId, UserId,
+    chat::{Chat, ChatCard, ChatKind, CreateChat, Member},
     limits,
     user::User,
 };
 use leptos::{prelude::*, task::spawn_local};
 
+use super::space::CreateSpace;
 use crate::{
     api::{self, encode},
     dom,
     state::{App, use_app},
-    ui::{Avatar, Dialog, Face, Glyph, Icon, Segments, Size},
+    ui::{Avatar, BotMark, Dialog, Face, Glyph, Icon, Segments, Size},
 };
 
 #[component]
-pub fn NewChat() -> impl IntoView {
+pub fn NewChat(space: bool) -> impl IntoView {
     let app = use_app();
-    let kind = RwSignal::new("direct".to_owned());
+    let kind = RwSignal::new(if space { "space" } else { "direct" }.to_owned());
     let options = vec![
         ("direct", t!("Direct")),
         ("group", t!("Group")),
         ("channel", t!("Channel")),
+        ("space", t!("Space")),
         ("public", t!("Discover")),
     ];
     view! {
@@ -31,6 +33,7 @@ pub fn NewChat() -> impl IntoView {
             {move || match kind.get().as_str() {
                 "direct" => view! { <FindPerson/> }.into_any(),
                 "public" => view! { <FindPlace/> }.into_any(),
+                "space" => view! { <CreateSpace/> }.into_any(),
                 kind => {
                     let kind = if kind == "channel" { ChatKind::Channel } else { ChatKind::Group };
                     view! { <CreatePlace kind/> }.into_any()
@@ -91,7 +94,10 @@ fn FindPerson() -> impl IntoView {
                     view! {
                         <button type="button" class="person" on:click=move |_| app.open_direct(id)>
                             <Avatar face=Face::from(&user) size=Size::Small/>
-                            <span><b>{user.display_name.clone()}</b><small>"@" {user.username.clone()}</small></span>
+                            <span>
+                                <b>{user.display_name.clone()} {user.bot.then(|| view! { " " <BotMark/> })}</b>
+                                <small>"@" {user.username.clone()}</small>
+                            </span>
                         </button>
                     }
                 }).collect_view().into_any(),
@@ -100,16 +106,32 @@ fn FindPerson() -> impl IntoView {
     }
 }
 
+/// The others in one chat.
+fn find_members(app: App, query: RwSignal<String>, chat: ChatId) -> Signal<Option<Vec<User>>> {
+    let found: RwSignal<Option<Vec<Member>>> =
+        search_as_typed(app, query, move |q| format!("/chats/{chat}/members?q={q}"));
+    Signal::derive(move || {
+        let list = found.get()?;
+        Some(list.into_iter().map(|m| m.user).filter(|u| !app.is_me(u.id)).collect())
+    })
+}
+
 /// Picks several people at once.
 #[component]
 pub fn PeoplePicker(
     #[prop(into)] action: String,
     #[prop(optional)] allow_none: bool,
+    /// Only people who are in this chat.
+    #[prop(default = None)]
+    within: Option<ChatId>,
     on_done: impl Fn(Vec<UserId>) + 'static,
 ) -> impl IntoView {
     let app = use_app();
     let query = RwSignal::new(String::new());
-    let found = find_people(app, query);
+    let found = match within {
+        Some(chat) => find_members(app, query, chat),
+        None => find_people(app, query).into(),
+    };
     let chosen = RwSignal::new(Vec::<User>::new());
     let toggle = move |user: User| {
         chosen.update(|c| match c.iter().position(|u| u.id == user.id) {
@@ -172,11 +194,11 @@ fn CreatePlace(kind: ChatKind) -> impl IntoView {
         }
         let handle = handle.get_untracked().trim().trim_start_matches('@').to_lowercase();
         let request = CreateChat {
-            kind,
             title: title.get_untracked(),
             about: about.get_untracked(),
             handle: (!handle.is_empty()).then_some(handle),
             members,
+            ..CreateChat::new(kind)
         };
         spawn_local(async move {
             match api::post::<Chat>("/chats", &request).await {
@@ -244,7 +266,7 @@ pub fn PlaceRow(place: ChatCard) -> impl IntoView {
     let (id, joined) = (place.id, place.joined);
     let enter = move |_| {
         if joined {
-            return app.go(crate::route::Route::chat(id));
+            return app.visit(id);
         }
         spawn_local(async move {
             match api::post::<Chat>(&format!("/chats/{id}/join"), &()).await {
@@ -262,7 +284,11 @@ pub fn PlaceRow(place: ChatCard) -> impl IntoView {
                 <small>{members(place.member_count)} {place.handle.map(|h| format!(", @{h}"))}</small>
             </span>
             <span class="go">{if joined { t!("Open") } else { t!("Join") }}</span>
-            <Glyph icon=if place.kind == ChatKind::Channel { Icon::Channel } else { Icon::Users }/>
+            <Glyph icon=match place.kind {
+                ChatKind::Channel => Icon::Channel,
+                ChatKind::Space => Icon::Space,
+                _ => Icon::Users,
+            }/>
         </button>
     }
 }

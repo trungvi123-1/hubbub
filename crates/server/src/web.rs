@@ -37,6 +37,18 @@ pub async fn serve(request: Request) -> Response {
     })
 }
 
+/// Which version of the app this server hands out: the address of its program, which has a hash of the content in it.
+pub fn version() -> String {
+    let page = Dist::get("index.html").map(|file| file.data).unwrap_or_default();
+    program_in(&String::from_utf8_lossy(&page)).to_owned()
+}
+
+fn program_in(page: &str) -> &str {
+    let Some(end) = page.find(".wasm\"") else { return "" };
+    let start = page[..end].rfind('"').map_or(0, |at| at + 1);
+    &page[start..end + ".wasm".len()]
+}
+
 fn file(path: &str, brotli: bool) -> Option<Response> {
     if path.is_empty() || path.ends_with(".br") {
         return None;
@@ -107,4 +119,17 @@ pub async fn security_headers(State(app): State<App>, request: Request, next: Ne
         );
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_version_of_the_app() {
+        let page = r#"<link rel="stylesheet" href="/assets/hubbub-23aa59729a4d.css">
+            <link rel="preload" href="/assets/hubbub-3564f4fc8212.wasm" as="fetch">"#;
+        assert_eq!(program_in(page), "/assets/hubbub-3564f4fc8212.wasm");
+        assert_eq!(program_in("<p>Nothing here</p>"), "");
+    }
 }

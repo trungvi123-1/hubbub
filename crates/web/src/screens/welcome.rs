@@ -13,15 +13,24 @@ pub fn Welcome() -> impl IntoView {
     let app = use_app();
     let tips = [
         (Icon::Ask, t!("Your own AI"), t!("Write /ai in any chat, or ask on the side where only you can see it.")),
+        (
+            Icon::Space,
+            t!("Spaces"),
+            t!("A big group with a channel for every topic. Press the plus at the left edge."),
+        ),
+        (
+            Icon::Bot,
+            t!("Bots"),
+            t!("They answer in your groups by themselves. Making one takes a minute and no code."),
+        ),
         (Icon::Plugin, t!("Plugins"), t!("Polls, games, a bill to split. Missing something? Write it yourself.")),
-        (Icon::Thread, t!("Threads"), t!("Answer one message without filling up the chat for everyone.")),
     ];
     view! {
         <section class="welcome">
             <Wordmark/>
             <h1>{t!("Who do you want to talk to first?")}</h1>
             <div class="actions">
-                <button type="button" class="btn primary" on:click=move |_| app.overlay.set(Some(Overlay::NewChat))>
+                <button type="button" class="btn primary" on:click=move |_| app.overlay.set(Some(Overlay::NewChat { space: false }))>
                     {t!("Start a chat")}
                 </button>
                 <Show when=move || !app.has_ai()>

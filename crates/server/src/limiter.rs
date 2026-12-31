@@ -35,6 +35,8 @@ pub const AI: Rule = Rule::new("ai", 20, 60);
 pub const PLUGIN: Rule = Rule::new("plugin", 60, 30);
 /// Games and drawings in widgets save often.
 pub const WIDGET: Rule = Rule::new("widget", 150, 30);
+/// What one bot says in one chat.
+pub const BOT: Rule = Rule::new("bot", 20, 30);
 pub const CREATE: Rule = Rule::new("create", 30, 600);
 pub const CALL: Rule = Rule::new("call", 20, 60);
 /// Every message in a secret chat is followed by a note that it was read.

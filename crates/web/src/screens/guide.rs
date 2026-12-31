@@ -1,10 +1,16 @@
-//! The guide to writing plugins, next to the code in the studio. It is the same file as in the repository.
+//! Guides from the repository, shown in the app: to writing plugins, and to programs behind bots.
 
 use leptos::prelude::*;
 
-use crate::ui::Rich;
+use crate::{dom, ui::Rich};
 
-const GUIDE: &str = include_str!("../../../../docs/plugins.md");
+pub const PLUGINS: &str = include_str!("../../../../docs/plugins.md");
+const BOTS: &str = include_str!("../../../../docs/bots.md");
+
+/// The part about bots that is for programmers.
+pub fn for_programs() -> &'static str {
+    BOTS.split_once("## For programmers").map_or(BOTS, |(_, rest)| rest.trim())
+}
 
 #[derive(Debug, PartialEq)]
 enum Part {
@@ -48,7 +54,7 @@ fn parts(source: &str) -> Vec<Part> {
 }
 
 #[component]
-pub fn Guide() -> impl IntoView {
+pub fn Guide(source: &'static str) -> impl IntoView {
     let draw = |part| match part {
         Part::Heading(1, title) => view! { <h2>{title}</h2> }.into_any(),
         Part::Heading(_, title) => view! { <h3>{title}</h3> }.into_any(),
@@ -69,8 +75,8 @@ pub fn Guide() -> impl IntoView {
             .into_any()
         }
     };
-    // GitHub colors the examples as Rust, for lack of Rhai.
-    let guide = GUIDE.replace("```rust", "```rhai");
+    // GitHub colors the examples as Rust, for lack of Rhai. The examples here can be copied as they are.
+    let guide = source.replace("```rust", "```rhai").replace("https://chat.example.com", &dom::origin());
     view! { <article class="guide" id="guide" lang="en">{parts(&guide).into_iter().map(draw).collect_view()}</article> }
 }
 
@@ -81,13 +87,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_in_the_guide_is_left_as_raw_markdown() {
-        let parts = parts(GUIDE);
-        assert_eq!(parts[0], Part::Heading(1, "Writing plugins for Hubbub".into()));
-        assert!(parts.iter().filter(|p| matches!(p, Part::Heading(2, _))).count() > 5);
+    fn nothing_in_the_guides_is_left_as_raw_markdown() {
+        let plugins = parts(PLUGINS);
+        assert_eq!(plugins[0], Part::Heading(1, "Writing plugins for Hubbub".into()));
+        assert!(plugins.iter().filter(|p| matches!(p, Part::Heading(2, _))).count() > 5);
+        check(&plugins, 2);
+        let bots = parts(for_programs());
+        assert!(matches!(&bots[0], Part::Text(text) if text.starts_with("A program of yours")));
+        check(&bots, 2);
+        check(&parts(BOTS), 2);
+    }
+
+    fn check(parts: &[Part], wanted: usize) {
         let mut texts = Vec::new();
         let mut tables = 0;
-        for part in &parts {
+        for part in parts {
             match part {
                 Part::Heading(_, title) => texts.push(title),
                 Part::Text(text) => texts.push(text),
@@ -98,7 +112,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(tables, 2);
+        assert_eq!(tables, wanted);
         for text in texts {
             for block in richtext::parse(text) {
                 let richtext::Block::Paragraph(line) = block else { continue };

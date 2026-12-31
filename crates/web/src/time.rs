@@ -90,11 +90,7 @@ impl Local {
     }
 
     fn clock(self, style: Style) -> String {
-        if style.twelve_hours {
-            let half = if self.hour < 12 { "AM" } else { "PM" };
-            return format!("{}:{:02} {half}", (self.hour + 11) % 12 + 1, self.minute);
-        }
-        format!("{:02}:{:02}", self.hour, self.minute)
+        write_clock(self.hour, self.minute, style)
     }
 
     /// 1970-01-01 was a Thursday.
@@ -173,6 +169,14 @@ impl Local {
     }
 }
 
+fn write_clock(hour: u8, minute: u8, style: Style) -> String {
+    if style.twelve_hours {
+        let half = if hour < 12 { "AM" } else { "PM" };
+        return format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1);
+    }
+    format!("{hour:02}:{minute:02}")
+}
+
 /// Good moments for a message that is meant for later: what to call them, the day, and the hour.
 fn picks(now: Local) -> Vec<(&'static str, i64, i64)> {
     let mut list = Vec::new();
@@ -200,6 +204,37 @@ fn style() -> Style {
 /// `10:32`, or `10:32 AM` where people write it that way.
 pub fn clock(at: Millis) -> String {
     local(at).clock(style())
+}
+
+/// The same for something that happens every day, in minutes after midnight.
+pub fn at_minute(minute: i16) -> String {
+    write_clock((minute / 60) as u8, (minute % 60) as u8, style())
+}
+
+/// Short and long names of the days, Monday first.
+pub fn weekdays() -> [(&'static str, &'static str); 7] {
+    std::array::from_fn(|day| (short_weekday(day), weekday(day)))
+}
+
+/// `Every day`, `Monday to Friday` or `Mon, Wed`, from one bit for every day.
+pub fn days(bits: i16) -> String {
+    match bits {
+        0b111_1111 => t!("Every day").into(),
+        0b001_1111 => t!("Monday to Friday").into(),
+        _ => (0..7).filter(|day| bits >> day & 1 == 1).map(short_weekday).collect::<Vec<_>>().join(", "),
+    }
+}
+
+/// The way fields for a time write it: `07:30`
+pub fn to_time_field(minute: i16) -> String {
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
+pub fn from_time_field(value: &str) -> Option<i16> {
+    let (hour, minute) = value.split_once(':')?;
+    // Some browsers add the seconds.
+    let (hour, minute): (i16, i16) = (hour.parse().ok()?, minute.get(..2)?.parse().ok()?);
+    ((0..24).contains(&hour) && (0..60).contains(&minute)).then_some(hour * 60 + minute)
 }
 
 /// The day, to tell whether two messages are from the same one.
@@ -280,6 +315,18 @@ mod tests {
     const NOW: i64 = 1_798_601_520_000;
     const EN: Style = Style { lang: Lang::En, twelve_hours: false };
     const VI: Style = Style { lang: Lang::Vi, twelve_hours: false };
+
+    #[test]
+    fn times_and_days_of_the_week_survive_a_form() {
+        for minute in [0, 450, 1_439] {
+            assert_eq!(from_time_field(&to_time_field(minute)), Some(minute));
+        }
+        assert_eq!(from_time_field("07:30:00"), Some(450));
+        for wrong in ["", "7", "24:00", "12:60", "12:5", "ab:cd"] {
+            assert_eq!(from_time_field(wrong), None, "{wrong}");
+        }
+        assert_eq!((days(0b111_1111).as_str(), days(0b000_0101).as_str()), ("Every day", "Mon, Wed"));
+    }
 
     fn at(offset_ms: i64) -> Local {
         Local::new(NOW + offset_ms, 420)

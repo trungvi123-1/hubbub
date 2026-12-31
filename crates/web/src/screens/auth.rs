@@ -118,7 +118,7 @@ fn Joining(who: Newcomer, connecting: RwSignal<bool>, #[prop(into)] on_expired: 
                 Ok(me) => app.enter(me),
                 Err(error) if error.code == "show_google" => {
                     app.complain(&error);
-                    on_expired.run(());
+                    on_expired.try_run(());
                 }
                 Err(error) => {
                     let field = if error.code == "username_taken" { "username" } else { "form" };
@@ -228,7 +228,7 @@ fn SignIn(connecting: RwSignal<bool>, #[prop(into)] on_expired: Callback<()>) ->
                         "bad_credentials" => "password",
                         // Without Google they get in all the same, with what they have typed.
                         "show_google" | "google_connected" | "google_taken" => {
-                            on_expired.run(());
+                            on_expired.try_run(());
                             "form"
                         }
                         _ => "form",

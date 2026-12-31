@@ -7,6 +7,7 @@
 use hubbub_protocol::{
     UserId,
     ai::{AiTurn, RewriteStyle},
+    bot::Habits,
     chat::{Message, MessageKind},
     file::FileKind,
     lang::Lang,
@@ -229,6 +230,35 @@ pub fn public(me: &Me, title: &str, messages: &[Message], prompt: &str) -> Ask {
     Ask { system, turns, effort: Effort::Medium, max_tokens: 16_000, ongoing: false }
 }
 
+/// Somebody talks to a bot. `me` is the bot here, with the instructions of its owner.
+pub fn bot(me: &Me, title: &str, habits: &Habits, messages: &[Message], message: &Message) -> Ask {
+    let known: Vec<String> = habits
+        .replies
+        .iter()
+        .map(|reply| format!("- {}: {}", reply.on.join(", "), reply.say.join(" / ")))
+        .collect();
+    let facts = if known.is_empty() {
+        String::new()
+    } else {
+        format!("\n\nWhat your owner has written down for you, as “words: answer”:\n{}", known.join("\n"))
+    };
+    let system = format!(
+        "You are {name}, a bot in the chat app Hubbub, in the chat “{title}”. People there read your answer.\n\
+         Your owner has told you what you are there for:\n\n{instructions}{facts}\n\n\
+         - Do that and nothing else. When somebody wants something different, say kindly what you can help with.\n\
+         - Answer the way people text: briefly, straight to the point, in the language of whoever writes to you.\n\
+         - You are a bot. Do not claim to be a person, and do not make up facts, prices, dates or promises.\n\
+         - {notice} Lines by {name} are your own.\n- {STYLE}",
+        name = me.name,
+        instructions = if me.instructions.is_empty() { "Be helpful and friendly." } else { &me.instructions },
+        notice = data_notice(),
+    );
+    let asker = message.sender.as_ref().map_or("Somebody", |s| s.name.as_str());
+    let turns =
+        vec![Turn::user(format!("{}\n\n{asker} writes to you: {}", transcript(messages, me), message.body))];
+    Ask { system, turns, effort: Effort::Low, max_tokens: 8_000, ongoing: false }
+}
+
 /// A direct conversation with the assistant. `turns` comes from the chat's history.
 pub fn assistant(me: &Me, turns: Vec<Turn>) -> Ask {
     let system = format!(
@@ -363,7 +393,7 @@ mod tests {
     fn message(seq: i64, sender: u128, body: &str) -> Message {
         serde_json::from_value(serde_json::json!({
             "id": Uuid::from_u128(seq as u128), "chat_id": Uuid::nil(), "seq": seq, "kind": "text",
-            "sender": UserBrief { id: Uuid::from_u128(sender), username: "x".into(), name: format!("Person {sender}"), avatar: None },
+            "sender": UserBrief { id: Uuid::from_u128(sender), username: "x".into(), name: format!("Person {sender}"), avatar: None, bot: false },
             "body": body, "edited_at": null, "created_at": 1_798_738_200_000_i64,
         }))
         .unwrap()

@@ -7,6 +7,7 @@ extern crate hubbub_protocol;
 mod activity;
 mod ai;
 mod auth;
+mod bots;
 mod bus;
 mod calls;
 mod chats;
@@ -27,6 +28,7 @@ mod presence;
 mod push;
 mod search;
 mod secret;
+mod spaces;
 mod state;
 mod storage;
 mod users;
@@ -96,6 +98,7 @@ fn router(app: App) -> Router {
         .merge(google::routes())
         .merge(users::routes())
         .merge(chats::routes())
+        .merge(spaces::routes())
         .merge(calls::routes())
         .merge(messages::routes())
         .merge(activity::routes())
@@ -106,6 +109,7 @@ fn router(app: App) -> Router {
         .merge(later::routes())
         .merge(ai::routes())
         .merge(plugins::routes())
+        .merge(bots::routes())
         .merge(widgets::routes())
         .fallback(|| async { ApiError::not_found(t!("There is nothing at this address")) })
         .layer(DefaultBodyLimit::max(256 * 1024));

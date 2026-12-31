@@ -22,7 +22,7 @@ use base64::prelude::*;
 use hubbub_protocol::{
     Uuid,
     call::{JoinCall, JoinedCall, LeaveCall, Sending},
-    chat::{ChatKind, Later, SendLater, SendMessage},
+    chat::{Chat, ChatKind, Later, SendLater, SendMessage},
     push::{PushKey, PushNote, Subscribe, SubscribeKeys},
     secret::{Offer, Reply, SecretId, SendSealed, StartSecret},
 };
@@ -221,6 +221,29 @@ async fn only_what_matters_makes_a_sound() {
     let gone = ann.say(group, "Oops").await;
     ann.ok(Method::DELETE, &format!("/messages/{}", gone.id), json!({})).await;
     phone.stays_quiet("deleted before anyone was told").await;
+}
+
+#[tokio::test]
+async fn muting_a_space_mutes_its_channels() {
+    let (server, service) = (Server::start().await, Service::start().await);
+    let (ann, lan) = (server.user("ann_1").await, server.user("lan").await);
+    let new = json!({ "kind": "space", "title": "Class of 2026", "members": [lan.id()], "channels": [
+        { "kind": "group", "title": "general" }, { "kind": "group", "title": "homework" },
+    ] });
+    let space = ann.post::<Chat>("/chats", new).await.id;
+    let inside: Vec<Chat> = ann.get(&format!("/chats?space={space}")).await;
+    let channel = |title: &str| inside.iter().find(|c| c.title == title).unwrap().id;
+    let phone = service.browser(&lan, "phone").await;
+
+    ann.say(channel("general"), "Hello").await;
+    let note = phone.next().await;
+    assert_eq!((note.title.as_str(), note.body.as_str()), ("Ann Lee in general (Class of 2026)", "Hello"));
+
+    lan.ok(Method::PATCH, &format!("/chats/{space}/me"), json!({ "muted": true })).await;
+    ann.say(channel("homework"), "Number 4 is hard").await;
+    phone.stays_quiet("the space is muted").await;
+    ann.say(channel("homework"), "@lan any idea?").await;
+    assert_eq!(phone.next().await.body, "@lan any idea?");
 }
 
 #[tokio::test]

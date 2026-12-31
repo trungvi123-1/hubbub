@@ -4,6 +4,7 @@ mod ai;
 mod outbox;
 mod parcels;
 mod room;
+mod spaces;
 pub mod timeline;
 mod widgets;
 
@@ -16,7 +17,7 @@ use futures_channel::mpsc::UnboundedSender;
 use hubbub_protocol::{
     ApiErrorBody, ChatId, MessageId, Millis, UserId, Uuid,
     call::{Call, CallId},
-    chat::{Chat, Message, ReplyPreview},
+    chat::{Chat, ChatKind, Message, ReplyPreview, Section},
     event::{ClientFrame, RunId, ServerFrame, SyncRequest, SyncResponse},
     file::FileInfo,
     plugin::PluginInfo,
@@ -31,6 +32,7 @@ pub use self::{
     outbox::Outgoing,
     parcels::Parcel,
     room::{Ask, Desk, Room, Whisper, set_reaction},
+    spaces::Shelf,
     widgets::{Kept, Shared, Sketch, Trouble},
 };
 use crate::{
@@ -67,7 +69,19 @@ pub enum Overlay {
     Search {
         chat: Option<ChatId>,
     },
-    NewChat,
+    /// With `space`, it opens where a new space is made.
+    NewChat {
+        space: bool,
+    },
+    NewChannel {
+        space: ChatId,
+        section: Option<Uuid>,
+    },
+    /// Naming a heading in a space. Without one, it is new.
+    Heading {
+        space: ChatId,
+        section: Option<Section>,
+    },
     Forward(Box<Message>),
     Photos {
         files: Vec<FileInfo>,
@@ -135,6 +149,8 @@ pub struct App {
     pub route: RwSignal<Route>,
     /// Someone is looking at the window.
     pub awake: RwSignal<bool>,
+    /// The version of the app that the server has now, when this page is another one.
+    pub newer: RwSignal<Option<String>>,
     pub look: RwSignal<Look>,
     /// The browser offers to install Hubbub.
     pub installable: RwSignal<bool>,
@@ -160,19 +176,36 @@ pub struct App {
     widgets: StoredValue<HashMap<MessageId, (usize, Shared)>>,
     pub overlay: RwSignal<Option<Overlay>>,
     pub toasts: RwSignal<Vec<Toast>>,
-    /// The chat list: pinned first, then the newest.
+    /// Every chat where somebody can write: pinned first, then the newest.
+    pub everywhere: Memo<Vec<Room>>,
+    /// The same without the channels of spaces. This is the chat list.
     pub order: Memo<Vec<Room>>,
+    /// The oldest first, so that they keep their places.
+    pub spaces: Memo<Vec<Room>>,
+    /// The space whose channels the left column shows, or none for the chat list.
+    pub place: RwSignal<Option<ChatId>>,
 }
 
 impl App {
     pub fn new() -> Self {
         let rooms = RwSignal::new(HashMap::<ChatId, Room>::new());
-        let order = Memo::new(move |_| {
+        let everywhere = Memo::new(move |_| {
             let mut list: Vec<(Room, bool, Millis)> = rooms.with(|rooms| {
-                rooms.values().map(|room| room.chat.with(|c| (*room, c.pinned, c.last_at()))).collect()
+                let seen = |room: &Room| room.chat.with(|c| (c.kind != ChatKind::Space, c.pinned, c.last_at()));
+                rooms.values().map(|r| (*r, seen(r))).filter(|(_, s)| s.0).map(|(r, s)| (r, s.1, s.2)).collect()
             });
             list.sort_by_key(|(room, pinned, at)| (Reverse(*pinned), Reverse(*at), room.id));
-            list.into_iter().map(|(room, ..)| room).collect()
+            list.into_iter().map(|(room, ..)| room).collect::<Vec<_>>()
+        });
+        let order = Memo::new(move |_| {
+            everywhere.get().into_iter().filter(|r| r.chat.with(|c| c.space.is_none())).collect()
+        });
+        let spaces = Memo::new(move |_| {
+            let mut list: Vec<Room> = rooms.with(|rooms| {
+                rooms.values().filter(|r| r.chat.with(|c| c.kind == ChatKind::Space)).copied().collect()
+            });
+            list.sort_by_key(|room| (room.chat.with(|c| c.created_at), room.id));
+            list
         });
         let app = Self {
             owner: StoredValue::new(Owner::current().expect("the app is created inside the view tree")),
@@ -183,6 +216,7 @@ impl App {
             link: RwSignal::new(Link::Connecting),
             route: RwSignal::new(Route::Home),
             awake: RwSignal::new(true),
+            newer: RwSignal::new(None),
             look: RwSignal::new(Look::load()),
             installable: RwSignal::new(false),
             me: RwSignal::new(None),
@@ -200,7 +234,10 @@ impl App {
             widgets: StoredValue::new(HashMap::new()),
             overlay: RwSignal::new(None),
             toasts: RwSignal::new(Vec::new()),
+            everywhere,
             order,
+            spaces,
+            place: RwSignal::new(None),
         };
         app.start();
         app
@@ -236,6 +273,7 @@ impl App {
         self.check_session();
         outside::start(self);
         self.watch_secrets();
+        self.follow_place();
 
         // The number of unread messages shows in the browser tab's title, and on the icon of the installed app.
         Effect::new(move |_| {
@@ -427,10 +465,10 @@ impl App {
     }
 
     pub fn unread_total(self) -> i64 {
-        self.order
+        self.everywhere
             .get()
             .iter()
-            .map(|room| room.chat.with(|c| if c.muted || c.archived { c.mentions } else { c.unread }))
+            .map(|room| self.news_in(*room))
             .chain(self.secrets.with(|all| all.values().map(|s| s.news() as i64).collect::<Vec<_>>()))
             .sum()
     }
@@ -491,7 +529,9 @@ impl App {
 
     pub fn receive(self, frame: ServerFrame) {
         match frame {
-            ServerFrame::Ready { .. } => {
+            ServerFrame::Ready { app, .. } => {
+                let mine = dom::version();
+                self.newer.set(Some(app).filter(|app| !app.is_empty() && !mine.is_empty() && *app != mine));
                 self.link.set(Link::Online);
                 self.drop_stale_runs();
                 spawn_local(self.refresh());
@@ -547,7 +587,7 @@ impl App {
 
     /// Fetches the chat list again, and whatever was missed while the connection was down.
     async fn refresh(self) {
-        let chats: Vec<Chat> = match api::get("/chats").await {
+        let chats: Vec<Chat> = match api::get("/chats?spaces=true").await {
             Ok(chats) => chats,
             Err(error) => return self.complain(&error),
         };
@@ -567,13 +607,13 @@ impl App {
         if !request.have.is_empty() {
             self.sync(request).await;
         }
-        for room in self.order.get_untracked() {
+        for room in self.everywhere.get_untracked() {
             room.pump(self);
         }
     }
 
     /// Takes in the newest state of a chat. Returns the last event this device has when some are missing.
-    fn absorb(self, chat: Chat) -> Option<i64> {
+    pub(super) fn absorb(self, chat: Chat) -> Option<i64> {
         let id = chat.id;
         let Some(room) = self.room_now(id) else {
             let room = self.rooted(|| {
@@ -589,7 +629,7 @@ impl App {
         room.absorb(chat)
     }
 
-    async fn sync(self, request: SyncRequest) {
+    pub(super) async fn sync(self, request: SyncRequest) {
         let ids: Vec<ChatId> = request.have.keys().copied().collect();
         match api::post::<SyncResponse>("/sync", &request).await {
             Ok(response) => {
@@ -616,7 +656,12 @@ impl App {
 
     pub fn refetch(self, id: ChatId) {
         spawn_local(async move {
+            if self.room_now(id).is_some_and(|room| room.chat.with_untracked(|c| c.kind == ChatKind::Space)) {
+                return self.fetch_space(id).await;
+            }
             match api::get::<Chat>(&format!("/chats/{id}")).await {
+                // One that is new here brings its channels.
+                Ok(chat) if chat.kind == ChatKind::Space => self.fetch_space(id).await,
                 Ok(chat) => {
                     if let Some(have) = self.absorb(chat) {
                         self.sync(SyncRequest { have: HashMap::from([(id, have)]) }).await;
@@ -629,18 +674,36 @@ impl App {
     }
 
     fn forget_room(self, id: ChatId) {
-        self.on_call(id, None);
-        self.rooms.update(|rooms| {
-            rooms.remove(&id);
+        let around = self.room_now(id).and_then(|r| r.chat.with_untracked(|c| c.space.map(|s| s.id)));
+        // A space takes its channels along.
+        let gone: Vec<ChatId> = self.rooms.with_untracked(|rooms| {
+            let inside =
+                |room: &&Room| room.id == id || room.chat.with_untracked(|c| c.space.is_some_and(|s| s.id == id));
+            rooms.values().filter(inside).map(|room| room.id).collect()
         });
-        if self.route.with_untracked(|r| r.chat_id()) == Some(id) {
-            self.replace(Route::Home);
+        for id in &gone {
+            self.on_call(*id, None);
+        }
+        self.rooms.update(|rooms| rooms.retain(|id, _| !gone.contains(id)));
+        let here = self.route.with_untracked(|r| match r {
+            Route::Space(space) | Route::SpaceInfo(space) => *space == id,
+            other => other.chat_id().is_some_and(|chat| gone.contains(&chat)),
+        });
+        if here {
+            self.replace(around.map_or(Route::Home, Route::Space));
         }
     }
 
     /// Adds a chat that was just created or joined, and opens it.
     pub fn open(self, chat: Chat) {
         let id = chat.id;
+        if chat.kind == ChatKind::Space {
+            spawn_local(async move {
+                self.fetch_space(id).await;
+                self.enter_space(id);
+            });
+            return;
+        }
         self.absorb(chat);
         self.go(Route::chat(id));
     }

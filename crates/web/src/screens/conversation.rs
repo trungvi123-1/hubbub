@@ -16,6 +16,7 @@ use super::{
     composer::{Composer, Place},
     message::{LiveAnswer, ParcelRow, PendingRow, Sheet, WhisperRow},
     new_chat::members,
+    space::ChannelMenu,
     widget::SketchRow,
 };
 use crate::{
@@ -36,7 +37,7 @@ pub fn Conversation(room: Room) -> impl IntoView {
     let app = use_app();
     let dropping = RwSignal::new(false);
     if room.chat.with_untracked(|c| c.kind.is_community()) {
-        room.load_members();
+        untrack(|| room.crew(app)).load_members();
     }
     let drop_files = move |event: DragEvent| {
         event.prevent_default();
@@ -90,6 +91,9 @@ pub fn attach(app: App, list: RwSignal<Vec<Upload>, LocalStorage>, files: &web_s
 fn Header(room: Room) -> impl IntoView {
     let app = use_app();
     let menu = RwSignal::new(None::<Spot>);
+    // On a phone, a channel leads back to the list of its space.
+    let space = Memo::new(move |_| room.chat.with(|c| c.space.map(|s| s.id)).and_then(|id| app.room(id)));
+    let back = move || space.get().map_or(Route::Home, |space| Route::Space(space.id)).href();
     let side = move || app.route.with(|r| if let Route::Chat { side, .. } = r { *side } else { None });
     let toggle = move |wanted: Side| {
         let next = if side() == Some(wanted) { Route::chat(room.id) } else { Route::side(room.id, wanted) };
@@ -97,7 +101,11 @@ fn Header(room: Room) -> impl IntoView {
     };
     view! {
         <header class="bar">
-            <a class="icon-btn back" href="/" aria-label=t!("Back to your chats")><Glyph icon=Icon::Back/></a>
+            <a class="icon-btn back" href=back aria-label=move || if space.with(Option::is_some) {
+                t!("Back to the channels")
+            } else {
+                t!("Back to your chats")
+            }><Glyph icon=Icon::Back/></a>
             <a class="bar-title" href=Route::side(room.id, Side::Info).href() title=t!("View details")>
                 <RoomAvatar room size=Size::Small/>
                 <span>
@@ -119,7 +127,10 @@ fn Header(room: Room) -> impl IntoView {
                     on_click=move |_| toggle(Side::Info)/>
             </span>
             <IconButton icon=Icon::More label=t!("Chat options") on_click=move |e| menu.set(Spot::of(&e))/>
-            <RoomMenu room open=menu/>
+            {move || match space.get() {
+                Some(space) => view! { <ChannelMenu space room open=menu/> }.into_any(),
+                None => view! { <RoomMenu room open=menu/> }.into_any(),
+            }}
         </header>
     }
 }
@@ -138,15 +149,21 @@ fn subtitle(app: App, room: Room) -> String {
             return tn!(rest.len(), "{name} and 1 other are typing…", "{name} and {n} others are typing…", name);
         }
     }
+    let around = room.chat.with(|c| c.space.map(|s| s.id)).and_then(|id| app.room(id));
+    if let Some(space) = around {
+        let count = members(room.crew(app).chat.with(|c| c.member_count));
+        return t!("{members} in {space}", members = count, space = space.chat.with(|c| c.title.clone()));
+    }
     room.chat.with(|c| match (c.kind, &c.peer) {
         (ChatKind::Saved, _) => t!("Only you can see this").to_owned(),
         (ChatKind::Assistant, _) => t!("Your own AI").to_owned(),
+        (ChatKind::Direct, Some(peer)) if peer.bot => t!("Bot").to_owned(),
         (ChatKind::Direct, Some(peer)) => {
             let (online, seen) = app.presence_of(peer);
             time::last_seen(online, seen)
         }
         (ChatKind::Direct, None) => t!("Deleted account").to_owned(),
-        (ChatKind::Group | ChatKind::Channel, _) => members(c.member_count),
+        (ChatKind::Group | ChatKind::Channel | ChatKind::Space, _) => members(c.member_count),
     })
 }
 
@@ -154,6 +171,7 @@ fn subtitle(app: App, room: Room) -> String {
 #[component]
 fn Pinned(room: Room) -> impl IntoView {
     room.load_pins();
+    room.load_commands();
     let latest = Memo::new(move |_| {
         room.pins.with(|p| p.as_ref().and_then(|p| p.first().map(|m| (m.seq, m.preview(), p.len()))))
     });
@@ -184,17 +202,19 @@ fn Stream(room: Room) -> impl IntoView {
     open(app, room);
     room.load_later();
 
+    // What follows also runs a moment later, when another chat may be open already. Then there is no frame any more.
+    let frame = move || scroller.try_get_untracked().flatten();
     // Read means seen: up to the last message inside the frame.
     let mark_read = move || {
         if !app.awake.get_untracked() {
             return;
         }
-        if let Some(seq) = scroller.get_untracked().and_then(|s| last_visible(&s)) {
+        if let Some(seq) = frame().and_then(|frame| last_visible(&frame)) {
             room.read_up_to(app, seq);
         }
     };
     let on_scroll = move || {
-        let Some(frame) = scroller.get_untracked() else { return };
+        let Some(frame) = frame() else { return };
         // The scroller is anchored at the bottom (column-reverse), so 0 is the very end and further up is negative.
         let above = f64::from(frame.scroll_height() - frame.client_height()) + frame.scroll_top_f64();
         at_bottom.set(frame.scroll_top_f64() > -48.0);
@@ -267,7 +287,7 @@ fn Stream(room: Room) -> impl IntoView {
     let to_latest = move || {
         if room.line.with_untracked(|l| l.has_newer) {
             app.load_messages(room, None);
-        } else if let Some(frame) = scroller.get_untracked() {
+        } else if let Some(frame) = frame() {
             frame.set_scroll_top(0);
         }
     };
@@ -490,7 +510,7 @@ fn Beginning(room: Room) -> impl IntoView {
                         <p>{t!("Forward good messages here, send yourself files, write things down. All your devices can open it.")}</p>
                     }.into_any(),
                     ChatKind::Assistant => view! { <AssistantIntro room/> }.into_any(),
-                    ChatKind::Group | ChatKind::Channel => view! {
+                    ChatKind::Group | ChatKind::Channel | ChatKind::Space => view! {
                         <h2>{t!("No messages yet")}</h2>
                         <p>{t!("Write a few words so everyone knows what this place is for.")}</p>
                     }.into_any(),

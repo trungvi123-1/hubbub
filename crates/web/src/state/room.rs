@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use hubbub_protocol::{
     ChatId, MessageId, Millis, UserId, Uuid,
+    bot::BotCommand,
     chat::{
         Chat, Later, MarkRead, Member, Message, MessageKind, MessagePage, MessagePreview, Reaction, ReplyPreview,
         SendLater, SendMessage, ThreadPage, Via,
@@ -74,6 +75,13 @@ impl Desk {
         }
     }
 
+    /// Nothing is in it that only this page knows. The text itself is kept on the device.
+    pub fn is_bare(self) -> bool {
+        self.replying.with(Option::is_none)
+            && self.editing.with(Option::is_none)
+            && self.uploads.with(Vec::is_empty)
+    }
+
     pub fn clear(self) {
         self.text.set(String::new());
         self.replying.set(None);
@@ -106,6 +114,8 @@ pub struct Room {
     pub members: RwSignal<Option<Vec<Member>>>,
     /// Members that the server has found, and what it was asked for.
     pub found: RwSignal<(String, Vec<Member>)>,
+    /// What the bots here can be asked with `/`.
+    pub commands: RwSignal<Vec<BotCommand>>,
     pub pins: RwSignal<Option<Vec<Message>>>,
     /// What I want to send here later, the next one first.
     pub later: RwSignal<Vec<Later>>,
@@ -146,6 +156,7 @@ impl Room {
             followers: StoredValue::new(HashMap::new()),
             members: RwSignal::new(None),
             found: RwSignal::default(),
+            commands: RwSignal::new(Vec::new()),
             pins: RwSignal::new(None),
             later: RwSignal::new(Vec::new()),
             asks: RwSignal::new(Vec::new()),
@@ -157,6 +168,12 @@ impl Room {
             syncing: StoredValue::new(false),
             ahead: StoredValue::new(Vec::new()),
         }
+    }
+
+    /// The room that keeps the list of members. Everyone in a space is in its open channels, so there it is the space.
+    pub fn crew(self, app: App) -> Self {
+        let space = self.chat.with(|c| c.space.filter(|s| !s.private).map(|s| s.id));
+        space.and_then(|id| app.room(id)).unwrap_or(self)
     }
 
     /// After sending something, go to the end to see it, even while reading further up.
@@ -277,6 +294,21 @@ impl Room {
         spawn_local(async move {
             if let Ok(members) = api::get(&format!("/chats/{}/members", self.id)).await {
                 self.members.set(Some(members));
+            }
+        });
+    }
+
+    pub fn load_commands(self) {
+        let maybe = self.chat.with_untracked(|c| c.bots || c.kind.is_community());
+        if !maybe {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(list) = api::get::<Vec<BotCommand>>(&format!("/chats/{}/commands", self.id)).await
+                && self.commands.with_untracked(|known| *known != list)
+            {
+                self.chat.update(|c| c.bots |= !list.is_empty());
+                self.commands.set(list);
             }
         });
     }
@@ -544,7 +576,13 @@ impl Room {
                 }
             }
             ChatEvent::MemberJoined { member, member_count } => {
-                self.chat.update(|c| c.member_count = member_count);
+                self.chat.update(|c| {
+                    c.member_count = member_count;
+                    c.bots |= member.user.bot;
+                });
+                if member.user.bot {
+                    self.load_commands();
+                }
                 self.members.update(|list| {
                     if let Some(list) = list {
                         list.retain(|m| m.user.id != member.user.id);
@@ -554,6 +592,9 @@ impl Room {
             }
             ChatEvent::MemberLeft { user_id, member_count } => {
                 self.chat.update(|c| c.member_count = member_count);
+                if self.commands.with_untracked(|known| known.iter().any(|c| c.bot.id == user_id)) {
+                    self.commands.update(|known| known.retain(|c| c.bot.id != user_id));
+                }
                 self.members.update(|list| {
                     if let Some(list) = list {
                         list.retain(|m| m.user.id != user_id);
@@ -727,14 +768,16 @@ impl Room {
         let mentioned = app
             .me
             .with_untracked(|m| m.as_ref().is_some_and(|m| mentions(&message.body).contains(&m.user.username)));
-        let (quiet, community, title) = self.chat.with_untracked(|c| {
-            (c.muted || c.member_count > limits::LOUD_MAX, c.kind.is_community(), c.title.clone())
-        });
-        if (quiet || message.thread_root.is_some()) && !mentioned {
+        let (crowd, community) =
+            self.chat.with_untracked(|c| (c.member_count > limits::LOUD_MAX, c.kind.is_community()));
+        if (crowd || untrack(|| app.is_quiet(self)) || message.thread_root.is_some()) && !mentioned {
             return;
         }
-        let title =
-            if community { t!("{name} in {chat}", name = sender.name, chat = title) } else { sender.name.clone() };
+        let title = if community {
+            t!("{name} in {chat}", name = sender.name, chat = untrack(|| app.full_title(self)))
+        } else {
+            sender.name.clone()
+        };
         crate::ui::notify(app, &title, &message.preview(), self.id, message.seq);
     }
 }

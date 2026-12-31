@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
+    paths-ignore: ["README*.md", "SECURITY.md", "CONTRIBUTING.md", "docs/images/**"]
   pull_request:
 
 concurrency:
@@ -19,8 +20,9 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
@@ -29,6 +31,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18
@@ -42,7 +45,7 @@ jobs:
           --health-timeout 3s
           --health-retries 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # Every test is a server with its own pool of connections.
@@ -51,8 +54,15 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://hubbub:hubbub@localhost:5432/hubbub
 
+  # Does what the README says under "Quick start", so that it keeps being true.
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - run: docker build --tag hubbub .
+      - uses: actions/checkout@v5
+      - run: sed 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=onlyforthischeck/' .env.example > .env
+      - run: docker compose build
+      - run: docker compose up --detach --wait --wait-timeout 120
+      - run: curl --fail --silent --show-error http://localhost:8080/ | grep --quiet hubbub
+      - if: failure()
+        run: docker compose logs

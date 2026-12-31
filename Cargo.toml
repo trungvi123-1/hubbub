@@ -27,7 +27,8 @@ futures-channel = "0.3"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 object_store = { version = "0.14", features = ["aws"] }
-postgresql_embedded = "0.22"
+# The database for development comes over rustls like everything else, so nothing here needs OpenSSL.
+postgresql_embedded = { version = "0.22", default-features = false, features = ["theseus", "tls-rustls-aws-lc-rs"] }
 rand = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "http2"] }
 rhai = { version = "1.28", default-features = false }

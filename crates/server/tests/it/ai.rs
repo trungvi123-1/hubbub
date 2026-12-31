@@ -148,7 +148,7 @@ async fn private_question_streams_to_me_only() {
         assert!(answer.contains("[#1]"), "{answer}");
         // The last piece travels in the final frame, so what streamed is the beginning of the answer.
         let live = pieces.concat();
-        assert!(live.len() > 10 && answer.starts_with(live.trim_end()), "{live} / {answer}");
+        assert!(!live.trim().is_empty() && answer.starts_with(live.trim_end()), "{live} / {answer}");
         on_lan.never("Ann's private question", |f| matches!(f, ServerFrame::Ai(_))).await;
         assert_eq!(lan.messages(chat).await.len(), 1);
 

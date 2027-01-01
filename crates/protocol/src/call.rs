@@ -1,5 +1,5 @@
-//! Calls. Sound and pictures go straight from device to device and are encrypted between them. The server only
-//! introduces the devices to each other.
+//! Calls. Sound and pictures go straight from device to device and are encrypted between them. The server introduces the
+//! devices to each other, and passes on what they cannot send directly.
 
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +65,40 @@ pub struct JoinedCall {
     /// Only talk through the relay, so that nobody learns the address of anybody else.
     #[serde(default)]
     pub relay_only: bool,
+    /// Devices that find no way to each other may send everything through this server, see [`RelayAsk`].
+    #[serde(default)]
+    pub through_server: bool,
+}
+
+/// What a device tells the server while its sound and pictures go through it. The packets themselves are binary: the first
+/// byte says what is inside (see [`is_sound`]), and the rest only the other devices can read. The server puts the 16
+/// bytes of the sender's seat in front.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "r", rename_all = "snake_case")]
+pub enum RelayAsk {
+    /// From now on, packets go to these seats.
+    To { seats: Vec<SeatId> },
+    /// Something for one other device. The server does not look at it.
+    Say { to: SeatId, text: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "r", rename_all = "snake_case")]
+pub enum RelayNews {
+    /// Who else can be reached through the server right now.
+    Here {
+        seats: Vec<SeatId>,
+    },
+    Said {
+        from: SeatId,
+        text: String,
+    },
+}
+
+/// Whether the packet with this first byte is sound. The lowest two bits are the place in the call: voice, camera, screen,
+/// and what the shared screen plays.
+pub fn is_sound(kind: u8) -> bool {
+    matches!(kind & 3, 0 | 3)
 }
 
 /// Helps two devices find a way to each other, in the form that browsers use.

@@ -4,13 +4,14 @@ use hubbub_protocol::{
     ChatId, Uuid,
     chat::{Role, Section, UpdateMembership},
 };
-use leptos::prelude::*;
+use leptos::{html, prelude::*};
 use wasm_bindgen::JsCast;
 use web_sys::{DragEvent, HtmlElement};
 
 use super::strip::SpaceMenu;
 use crate::{
     dom,
+    motion::{self, Glide},
     route::{Route, Side},
     screens::{
         call::CallItems,
@@ -42,6 +43,10 @@ struct Drag {
     over: RwSignal<Option<Landing>>,
 }
 
+/// Lets everything below glide after a heading was opened or closed.
+#[derive(Clone, Copy)]
+struct Moved(StoredValue<Box<dyn Fn()>, LocalStorage>);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Landing {
     Before(ChatId),
@@ -58,6 +63,14 @@ fn Channels(space: Room) -> impl IntoView {
     let manager = Memo::new(move |_| space.chat.with(|c| c.role.can_manage()));
     let shelves = Memo::new(move |_| app.shelves(space));
     provide_context(Drag { held: RwSignal::new(None), over: RwSignal::new(None) });
+    let list = NodeRef::<html::Div>::new();
+    let glide = Glide::new();
+    provide_context(Moved(StoredValue::new_local(Box::new(move || glide.over(list, ".channel, .shelf-head")))));
+    Effect::new(move |_| {
+        shelves.track();
+        glide.over(list, ".channel, .shelf-head");
+    });
+    motion::follow(list, ".channel[aria-current]", move || app.route.track());
     view! {
         <header class="rail-head">
             <button type="button" class="space-name" title=t!("Space options") on:click=move |e| menu.set(Spot::of(&e))>
@@ -75,7 +88,7 @@ fn Channels(space: Room) -> impl IntoView {
             <span>{t!("Search people and messages")}</span>
             <kbd>"Ctrl K"</kbd>
         </button>
-        <div class="rooms channels">
+        <div class="rooms channels" node_ref=list>
             <For each=move || shelves.get() key=|shelf| shelf.section.as_ref().map(|s| (s.id, s.title.clone())) let:shelf>
                 <ShelfView space shelves section=shelf.section manager/>
             </For>
@@ -92,13 +105,14 @@ fn ShelfView(
     manager: Memo<bool>,
 ) -> impl IntoView {
     let app = use_app();
-    let drag: Drag = expect_context();
+    let (drag, moved): (Drag, Moved) = (expect_context(), expect_context());
     let id = section.as_ref().map(|s| s.id);
     let key = id.map(|id| format!("closed.{id}"));
     let closed = RwSignal::new(key.as_deref().is_some_and(|key| dom::recall(key).is_some()));
     let toggle = move |_| {
         let Some(key) = &key else { return };
         closed.update(|c| *c = !*c);
+        moved.0.with_value(|moved| moved());
         if closed.get_untracked() { dom::remember(key, "yes") } else { dom::forget(key) }
     };
     let rooms = Memo::new(move |_| {

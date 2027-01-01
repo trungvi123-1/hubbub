@@ -1,8 +1,12 @@
-//! Calls, seen from this device. It has a direct line to every other device in the call; the server only knows who is in
-//! it.
+//! Calls, seen from this device. It has a direct line to every other device in the call, and where that is impossible, the
+//! two talk through the server.
 
 mod check;
+mod detour;
 mod line;
+mod pace;
+mod plain;
+mod seal;
 mod tones;
 
 use std::time::Duration;
@@ -19,12 +23,13 @@ use serde_json::{Value, json};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    Blob, BlobPropertyBag, DisplayMediaStreamConstraints, MediaDeviceInfo, MediaStream, MediaStreamConstraints,
-    MediaStreamTrack, RtcConfiguration,
+    AudioContext, AudioContextOptions, Blob, BlobPropertyBag, DisplayMediaStreamConstraints, MediaDeviceInfo,
+    MediaStream, MediaStreamConstraints, MediaStreamTrack, RtcConfiguration,
 };
 
 pub use self::line::{Line, LineState, Slot};
 use self::{
+    detour::Detour,
     line::Tracks,
     tones::{Tone, Tune},
 };
@@ -55,6 +60,11 @@ pub struct Talk {
     /// Known once the server has let me in.
     call: StoredValue<Option<CallId>>,
     way: StoredValue<Option<RtcConfiguration>, LocalStorage>,
+    /// The server passes on what cannot go directly.
+    through_server: StoredValue<bool>,
+    detour: StoredValue<Option<Detour>, LocalStorage>,
+    /// Plays what comes that way. Made right at the click, because phones let nothing make a sound that nobody asked for.
+    speaker: StoredValue<Option<AudioContext>, LocalStorage>,
     /// What others said before that.
     early: StoredValue<Vec<(SeatId, Signal)>>,
     /// The server has counted me in.
@@ -88,6 +98,7 @@ impl App {
             talk.hang_up();
         }
         let talk = self.rooted(|| Talk::new(self, chat));
+        talk.speaker.set_value(loudspeaker());
         self.talk.set(Some(talk));
         spawn_local(talk.begin(video));
     }
@@ -211,6 +222,9 @@ impl Talk {
             ear: StoredValue::new_local(None),
             call: StoredValue::new(None),
             way: StoredValue::new_local(None),
+            through_server: StoredValue::new(false),
+            detour: StoredValue::new_local(None),
+            speaker: StoredValue::new_local(None),
             early: StoredValue::new(Vec::new()),
             seated: StoredValue::new(false),
             selfie: StoredValue::new(true),
@@ -270,6 +284,10 @@ impl Talk {
         }
         self.call.set_value(Some(id));
         self.way.set_value(way(&joined));
+        self.through_server.set_value(joined.through_server);
+        if let Some(detour) = self.way_around() {
+            detour.prepare();
+        }
         self.app.hush_call(id);
         let others: Vec<SeatId> = joined.call.seats.iter().map(|s| s.id).filter(|s| *s != self.seat).collect();
         let rings = joined.call.answered_at.is_none();
@@ -303,7 +321,7 @@ impl Talk {
                 if now.is_multiple_of(BEAT_SECONDS * TICKS) {
                     self.app.send_frame(ClientFrame::InCall { seat: self.seat });
                 }
-                self.lines.with_untracked(|lines| lines.iter().for_each(Line::listen));
+                self.look_after_lines();
                 let level = self.ear.with_value(|ear| ear.as_ref().map_or(0.0, Ear::level));
                 let loud = level > 0.18 && self.on.with_untracked(|on| on.sound);
                 if self.loud.get_untracked() != loud {
@@ -327,6 +345,46 @@ impl Talk {
     }
 
     // ---- Lines ----
+
+    /// Has to be called five times per second.
+    fn look_after_lines(self) {
+        for line in self.lines.get_untracked() {
+            let around = self.detour.with_value(|d| d.as_ref().is_some_and(|d| d.is_on(line.seat)));
+            match line.state.get_untracked() {
+                LineState::Open if around => self.detour.with_value(|d| {
+                    if let Some(detour) = d {
+                        detour.release(line.seat);
+                    }
+                }),
+                LineState::Open => line.listen(),
+                _ => {
+                    line.tend();
+                    if !around
+                        && line.is_late()
+                        && let Some(detour) = self.way_around()
+                    {
+                        detour.invite(&line);
+                    }
+                }
+            }
+        }
+        self.detour.with_value(|detour| {
+            if let Some(detour) = detour {
+                detour.tick();
+            }
+        });
+    }
+
+    /// The way through the server, if it offers one. Whoever finds no direct line takes it, until there is one.
+    fn way_around(self) -> Option<Detour> {
+        let call = self.call.get_value().filter(|_| self.through_server.get_value())?;
+        if self.detour.with_value(Option::is_none) {
+            let speaker = self.speaker.get_value().or_else(loudspeaker)?;
+            let find = move |seat| self.lines.with_untracked(|l| l.iter().find(|l| l.seat == seat).cloned());
+            self.detour.set_value(Some(Detour::new(call, self.seat, speaker, self.tracks(), find)));
+        }
+        self.detour.get_value()
+    }
 
     fn connect(self, to: SeatId, offers: bool) -> Option<Line> {
         let call = self.call.get_value()?;
@@ -400,7 +458,7 @@ impl Talk {
             lines.iter().filter(|l| call.seats.iter().all(|s| s.id != l.seat)).cloned().collect()
         });
         if !gone.is_empty() {
-            gone.iter().for_each(Line::close);
+            gone.iter().for_each(|line| self.part_with(line));
             self.lines.update(|lines| lines.retain(|l| gone.iter().all(|g| g.seat != l.seat)));
             self.tune();
         }
@@ -409,9 +467,25 @@ impl Talk {
         } else if self.seated.get_value() {
             // The network was gone for so long that the server gave up on this device. Begin again.
             self.seated.set_value(false);
-            self.lines.with_untracked(|lines| lines.iter().for_each(Line::close));
-            self.lines.set(Vec::new());
+            self.end_lines();
             spawn_local(self.join());
+        }
+    }
+
+    fn part_with(self, line: &Line) {
+        line.close();
+        self.detour.with_value(|detour| {
+            if let Some(detour) = detour.as_ref().filter(|detour| detour.is_on(line.seat)) {
+                detour.release(line.seat);
+            }
+        });
+    }
+
+    fn end_lines(self) {
+        self.lines.with_untracked(|lines| lines.iter().for_each(Line::close));
+        self.lines.set(Vec::new());
+        if let Some(detour) = self.detour.try_update_value(Option::take).flatten() {
+            detour.close();
         }
     }
 
@@ -419,6 +493,11 @@ impl Talk {
 
     fn give(self, slot: Slot, track: Option<MediaStreamTrack>) {
         self.lines.with_untracked(|lines| lines.iter().for_each(|line| line.give(slot, track.clone())));
+        self.detour.with_value(|detour| {
+            if let Some(detour) = detour {
+                detour.give(slot, track);
+            }
+        });
         self.tune();
     }
 
@@ -631,8 +710,10 @@ impl Talk {
         }
         self.tone.set_value(None);
         self.ear.set_value(None);
-        self.lines.with_untracked(|lines| lines.iter().for_each(Line::close));
-        self.lines.set(Vec::new());
+        self.end_lines();
+        if let Some(speaker) = self.speaker.try_update_value(Option::take).flatten() {
+            let _ = speaker.close();
+        }
         let mic = self.mic.try_update_value(Option::take).flatten();
         for stream in [mic, self.camera.get_untracked(), self.screen.get_untracked()].into_iter().flatten() {
             silence(&stream);
@@ -658,11 +739,27 @@ fn constraints(wanted: Value) -> MediaStreamConstraints {
 }
 
 fn microphone() -> MediaStreamConstraints {
-    let mut wanted = json!({ "echoCancellation": true, "noiseSuppression": true, "autoGainControl": true });
+    // Everything that this device plays has to be taken out again, not only what came over a direct line. Browsers that do
+    // not know the difference take it for a yes.
+    let echo = if outside::is_android() { json!({ "ideal": "all" }) } else { json!(true) };
+    let mut wanted = json!({ "echoCancellation": echo, "noiseSuppression": true, "autoGainControl": true });
     if let Some(id) = dom::recall("mic") {
         wanted["deviceId"] = json!({ "ideal": id });
     }
     constraints(json!({ "audio": wanted }))
+}
+
+/// Has to be called right from a click.
+fn loudspeaker() -> Option<AudioContext> {
+    let options = AudioContextOptions::new();
+    options.set_latency_hint(&"interactive".into());
+    // Firefox refuses a microphone that runs at another rate. Then `sound.js` converts.
+    if !window().navigator().user_agent().unwrap_or_default().contains("Firefox") {
+        options.set_sample_rate(48_000.0);
+    }
+    let speaker = AudioContext::new_with_context_options(&options).or_else(|_| AudioContext::new()).ok()?;
+    let _ = speaker.resume();
+    Some(speaker)
 }
 
 /// How to look for a way to the others.

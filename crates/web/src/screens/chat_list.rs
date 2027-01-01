@@ -8,19 +8,21 @@ use hubbub_protocol::{
     text::given_name,
     user::UserBrief,
 };
-use leptos::{prelude::*, task::spawn_local};
+use leptos::{html, prelude::*, task::spawn_local};
 use web_sys::{Notification, NotificationPermission};
 
 use super::{call::CallItems, secret::SecretRow, settings::turn_on_alerts, space::ChannelList};
 use crate::{
-    api, dom, outside, prefs,
+    api, dom,
+    motion::{self, Glide},
+    outside, prefs,
     route::{Route, Tab},
     secret::{Secret, can_be_secret},
     state::{App, Link, Overlay, Room, use_app},
     time,
     ui::{
         Avatar, Empty, Face, Glyph, Hold, Icon, IconButton, MenuItem, Popover, Receipt, RoomAvatar, Size,
-        Skeleton, Spot, Wordmark, can_notify,
+        Skeleton, Spot, WayOut, Wordmark, can_notify,
     },
 };
 
@@ -70,6 +72,7 @@ pub fn Rail() -> impl IntoView {
             // The chat list stays as it is while a space is open, so that it is where I left it.
             <div class="rail-list" hidden=move || app.place.with(Option::is_some)><ChatList/></div>
             {move || app.place.get().map(|id| view! { <ChannelList id/> })}
+            <WayOut/>
             <Nudge/>
             <Footer/>
         </nav>
@@ -114,6 +117,15 @@ fn ChatList() -> impl IntoView {
         rows.extend(secrets.map(|(id, _)| Row { id, secret: true }));
         rows
     });
+    let (list, tabs) = (NodeRef::<html::Div>::new(), NodeRef::<html::Div>::new());
+    let glide = Glide::new();
+    Effect::new(move |_| {
+        rooms.track();
+        app.rooms_loaded.track();
+        glide.over(list, ".room");
+    });
+    motion::follow(list, ".room[aria-current]", move || app.route.track());
+    motion::follow(tabs, "[aria-selected=true]", move || filter.track());
     let archived = move || app.order.get().iter().filter(|r| r.chat.with(|c| c.archived)).count();
     let activity = move || app.me.with(|m| m.as_ref().map_or(0, |m| m.unread_activity));
 
@@ -136,7 +148,7 @@ fn ChatList() -> impl IntoView {
             <span>{t!("Search people and messages")}</span>
             <kbd>"Ctrl K"</kbd>
         </button>
-        <div class="tabs" role="tablist" aria-label=t!("Filter the list")>
+        <div class="tabs" role="tablist" aria-label=t!("Filter the list") node_ref=tabs>
             {Filter::tabs()
                 .into_iter()
                 .map(|(tab, label)| view! {
@@ -145,7 +157,7 @@ fn ChatList() -> impl IntoView {
                 })
                 .collect_view()}
         </div>
-        <div class="rooms" role="tabpanel">
+        <div class="rooms" role="tabpanel" node_ref=list>
             <Show when=move || app.rooms_loaded.get() fallback=|| view! { <Skeleton rows=7/> }>
                 <For each=move || rooms.get() key=|row| row.id let:row>
                     {if row.secret {
@@ -191,7 +203,8 @@ fn Nudge() -> impl IntoView {
     let on_home_screen = outside::is_installed();
     let what = move || {
         // Not before there is somebody to hear from: the two chats with oneself are always there.
-        if done.get() || app.rooms.with(|rooms| rooms.len() < 3) {
+        // In the browser inside another app, none of this works.
+        if done.get() || outside::host_app().is_some() || app.rooms.with(|rooms| rooms.len() < 3) {
             None
         } else if app.installable.get() && dom::is_touch() {
             Some((t!("Hubbub works like any other app once it is installed."), Some(t!("Install"))))
@@ -229,7 +242,7 @@ fn Nudge() -> impl IntoView {
         }
         what().map(|(text, button)| {
             view! {
-                <aside class="nudge">
+                <aside class="nudge hint">
                     <p>{text}</p>
                     {button.map(|label| view! { <button type="button" class="btn small" on:click=act>{label}</button> })}
                     <IconButton icon=Icon::Close label=t!("Close") on_click=move |_| settle()/>

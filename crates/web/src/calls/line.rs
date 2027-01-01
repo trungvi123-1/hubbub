@@ -19,8 +19,14 @@ use web_sys::{
     RtcRtpTransceiver, RtcRtpTransceiverDirection, RtcRtpTransceiverInit, RtcSdpType, RtcSessionDescriptionInit,
 };
 
-use super::check::{Check, Pictures, fingerprint};
+use super::{
+    check::{Check, Pictures, fingerprint},
+    detour::Around,
+};
 use crate::{api, dom};
+
+/// After so many failures in a row, the network does not allow it.
+const TRIES: u32 = 4;
 
 /// Every line has the same four places from the start. Turning a camera on only puts something into its place, so nothing
 /// has to be agreed on again.
@@ -34,7 +40,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    const ALL: [Self; 4] = [Self::Voice, Self::Camera, Self::Screen, Self::ScreenSound];
+    pub const ALL: [Self; 4] = [Self::Voice, Self::Camera, Self::Screen, Self::ScreenSound];
 
     fn kind(self) -> &'static str {
         match self {
@@ -74,6 +80,8 @@ pub struct Line {
     pub loud: ArcRwSignal<bool>,
     /// What both ends see when nobody sits in between.
     pub pictures: ArcRwSignal<Option<Pictures>>,
+    /// What comes through the server, while there is no direct line.
+    pub around: ArcRwSignal<Option<Around>>,
     inner: SendWrapper<Rc<Inner>>,
 }
 
@@ -84,6 +92,10 @@ struct Inner {
     slots: RefCell<Vec<RtcRtpTransceiver>>,
     mine: RefCell<Tracks>,
     state: ArcRwSignal<LineState>,
+    /// Since when it is like that.
+    since: Cell<i64>,
+    /// How often in a row a new way was looked for in vain.
+    tries: Cell<u32>,
     incoming: ArcRwSignal<Option<Incoming>>,
     /// What the other device says, one thing after the other.
     inbox: mpsc::UnboundedSender<Signal>,
@@ -98,6 +110,7 @@ struct Inner {
     /// Only for comparing the pictures.
     channel: RtcDataChannel,
     check: RefCell<Check>,
+    compared: Cell<Option<Pictures>>,
     pictures: ArcRwSignal<Option<Pictures>>,
     _on_open: Closure<dyn FnMut()>,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
@@ -176,6 +189,8 @@ impl Line {
                 slots: RefCell::default(),
                 mine: RefCell::new(mine),
                 state: ArcRwSignal::new(LineState::Connecting),
+                since: Cell::new(dom::now()),
+                tries: Cell::new(0),
                 incoming: ArcRwSignal::new(None),
                 inbox,
                 outbox,
@@ -185,6 +200,7 @@ impl Line {
                 limits: Cell::new(0),
                 channel,
                 check: RefCell::new(Check::new(offers)),
+                compared: Cell::new(None),
                 pictures: ArcRwSignal::new(None),
                 _on_open: on_open,
                 _on_message: on_message,
@@ -219,8 +235,39 @@ impl Line {
             incoming: inner.incoming.clone(),
             loud: ArcRwSignal::new(false),
             pictures: inner.pictures.clone(),
+            around: ArcRwSignal::new(None),
             inner: SendWrapper::new(inner),
         })
+    }
+
+    /// Whether this end came later and makes the offers.
+    pub fn offers(&self) -> bool {
+        self.inner.offers
+    }
+
+    /// It should have come about by now, or it broke. High time for another way.
+    pub fn is_late(&self) -> bool {
+        let patience = match self.state.get_untracked() {
+            LineState::Open => return false,
+            LineState::Connecting => 1_500,
+            LineState::Broken => 700,
+        };
+        dom::now() - self.inner.since.get() > patience
+    }
+
+    /// Networks change. So every now and then it is worth another try, even after many failures.
+    pub fn tend(&self) {
+        const EVERY: i64 = 45_000;
+        let inner = &self.inner;
+        if self.state.get_untracked() != LineState::Open && dom::now() - inner.asked_at.get() > EVERY {
+            inner.tries.set(0);
+            inner.mend();
+        }
+    }
+
+    /// Shows the pictures that belong to the direct line, and not the ones from the way around.
+    pub fn trust_direct(&self) {
+        self.pictures.set(self.inner.compared.get());
     }
 
     pub fn hear(&self, signal: Signal) {
@@ -407,12 +454,14 @@ impl Inner {
         let (Some(mine), Some(theirs)) = (fingerprint(&mine), fingerprint(&theirs)) else { return };
         let prints = if self.offers { (mine, theirs) } else { (theirs, mine) };
         let Some(step) = self.check.borrow_mut().hear(text, prints) else {
+            self.compared.set(None);
             return self.pictures.set(None);
         };
         if let Some(reply) = step.say {
             let _ = self.channel.send_with_str(&reply);
         }
         if step.pictures.is_some() {
+            self.compared.set(step.pictures);
             self.pictures.set(step.pictures);
         }
     }
@@ -436,16 +485,26 @@ impl Inner {
         }
     }
 
+    fn turn(&self, state: LineState) {
+        if self.state.get_untracked() != state {
+            self.since.set(dom::now());
+            self.state.set(state);
+        }
+    }
+
     fn changed(self: &Rc<Self>) {
         match self.connection.connection_state() {
-            RtcPeerConnectionState::Connected => self.state.set(LineState::Open),
+            RtcPeerConnectionState::Connected => {
+                self.tries.set(0);
+                self.turn(LineState::Open);
+            }
             RtcPeerConnectionState::Failed => {
-                self.state.set(LineState::Broken);
+                self.turn(LineState::Broken);
                 self.mend();
             }
             // Often it comes back by itself.
             RtcPeerConnectionState::Disconnected => {
-                self.state.set(LineState::Broken);
+                self.turn(LineState::Broken);
                 let this = Rc::downgrade(self);
                 dom::later(3_000, move || {
                     if let Some(this) = this.upgrade()
@@ -461,9 +520,10 @@ impl Inner {
 
     /// Looks for a new way, for example after moving from Wi-Fi to the mobile network.
     fn mend(self: &Rc<Self>) {
-        if !self.offers || dom::now() - self.asked_at.get() < 4_000 {
+        if !self.offers || dom::now() - self.asked_at.get() < 4_000 || self.tries.get() >= TRIES {
             return;
         }
+        self.tries.set(self.tries.get() + 1);
         spawn_local(self.clone().offer(true));
         // Still nothing after a while: try once more.
         let this = Rc::downgrade(self);

@@ -30,7 +30,7 @@ Hubbub nhanh và gọn như một ứng dụng nhắn tin, lại có nhánh tr�
 | **Widget** | Cần gì cứ tả ngay trong chat, AI của bạn dựng tại chỗ, cả nhóm dùng chung |
 | **Plugin** | Lệnh, nút bấm và thẻ tương tác chạy trong hộp cát WebAssembly. Có sẵn bảy cái |
 | **Bot** | Tự trả lời trong nhóm: theo câu bạn viết sẵn, bằng AI của bạn, hoặc đúng giờ bạn hẹn. Không cần biết code |
-| **Gọi điện** | Thoại, video và chia sẻ màn hình cho tối đa tám thiết bị, đi thẳng từ máy này sang máy kia |
+| **Gọi điện** | Thoại, video và chia sẻ màn hình cho tối đa tám thiết bị, đi thẳng từ máy này sang máy kia, hoặc qua máy chủ của bạn khi mạng chặn đường thẳng |
 | **Chat bí mật** | Mã hóa đầu cuối giữa hai thiết bị, tin nhắn có thể tự biến mất |
 | **Tệp** | Tới 2 GB mỗi tệp, rớt mạng thì có mạng lại là tải tiếp |
 | **Hẹn giờ** | Tin nhắn gửi vào lúc bạn chọn, và lời nhắc cho chính mình |
@@ -120,7 +120,7 @@ Mọi thứ đặt bằng biến môi trường. Dưới đây là những biế
 | `HUBBUB_TRUST_PROXY` | `false` | Bật khi Hubbub nằm sau một reverse proxy |
 | `HUBBUB_MASTER_KEY` | tự tạo ở lần chạy đầu | Mã hóa API key của mọi người. Nhớ sao lưu |
 | `HUBBUB_S3_BUCKET`, … | không có | Để tệp trên Amazon S3, Cloudflare R2, Backblaze B2, MinIO… |
-| `HUBBUB_TURN`, … | không có | Trạm trung chuyển cuộc gọi khi mạng chặn đường đi thẳng |
+| `HUBBUB_CALLS_THROUGH_SERVER` | `true` | Chuyển tiếp cuộc gọi khi các máy không nối thẳng với nhau được |
 
 ## Cách hoạt động
 

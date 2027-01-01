@@ -20,7 +20,7 @@ use super::{
     widget::SketchRow,
 };
 use crate::{
-    dom,
+    dom, motion,
     route::{Route, Side, Tab},
     state::{
         App, Overlay, Room, Run,
@@ -190,6 +190,11 @@ fn Pinned(room: Room) -> impl IntoView {
 
 // ---- The messages ----
 
+/// How many messages are drawn right away. They fill most windows.
+const AT_FIRST: usize = 24;
+/// As long as one page blends into the next, drawing more would only take the time that the movement needs.
+const BLENDED: u64 = 320;
+
 #[component]
 fn Stream(room: Room) -> impl IntoView {
     let app = use_app();
@@ -199,11 +204,33 @@ fn Stream(room: Room) -> impl IntoView {
     let items = Memo::new(move |_| room.line.with(|line| timeline::arrange(line, time::day)));
     // Watched on its own: if the list below were drawn again with every message, every widget would start over.
     let phase = Memo::new(move |_| room.line.with(|line| line.phase.clone()));
+    // What people had to wait for fades in. Everything else is there together with the page.
+    let late = phase.with_untracked(|phase| *phase != Phase::Ready);
     open(app, room);
     room.load_later();
 
+    // The latest messages are what people see first. Those further up are drawn a moment later, so that the chat is there
+    // at once. Unless it opens somewhere else.
+    let elsewhere = || {
+        room.line.with_untracked(|line| line.divider.is_some())
+            || app.route.with_untracked(|r| matches!(r, Route::Chat { at: Some(_), .. }))
+    };
+    let whole = RwSignal::new(untrack(elsewhere));
+    let drawn = Memo::new(move |_| {
+        let whole = whole.get();
+        items.with(|items| if whole { items.clone() } else { timeline::latest(items, AT_FIRST).to_vec() })
+    });
     // What follows also runs a moment later, when another chat may be open already. Then there is no frame any more.
     let frame = move || scroller.try_get_untracked().flatten();
+    let draw_rest = move || match frame() {
+        Some(frame) if !whole.get_untracked() => hold_still(&frame, move || whole.set(true)),
+        _ => {}
+    };
+    Effect::new(move |_| {
+        if phase.with(|phase| *phase == Phase::Ready) {
+            dom::later(BLENDED, draw_rest);
+        }
+    });
     // Read means seen: up to the last message inside the frame.
     let mark_read = move || {
         if !app.awake.get_untracked() {
@@ -219,26 +246,25 @@ fn Stream(room: Room) -> impl IntoView {
         let above = f64::from(frame.scroll_height() - frame.client_height()) + frame.scroll_top_f64();
         at_bottom.set(frame.scroll_top_f64() > -48.0);
         mark_read();
+        if !whole.get_untracked() {
+            // Somebody is faster than that.
+            return draw_rest();
+        }
         if fetching.get_value() {
             return;
         }
         let (older, newer) = room.line.with_untracked(|l| (l.has_older, l.has_newer));
-        if above < 700.0 && older {
+        let older = older && above < 700.0;
+        if older || newer && frame.scroll_top_f64() > -500.0 {
             fetching.set_value(true);
             spawn_local(async move {
-                room.load_older().await;
+                let page = if older { room.older_page().await } else { room.newer_page().await };
+                if let Some(page) = page {
+                    hold_still(&frame, move || {
+                        room.line.update(|line| if older { line.older(page) } else { line.newer(page) });
+                    });
+                }
                 dom::after_paint(move || fetching.set_value(false));
-            });
-        } else if frame.scroll_top_f64() > -500.0 && newer {
-            fetching.set_value(true);
-            let before = f64::from(frame.scroll_height()) + frame.scroll_top_f64();
-            spawn_local(async move {
-                room.load_newer().await;
-                // New content comes in below, so hold the place that is being read.
-                dom::after_paint(move || {
-                    frame.set_scroll_top_f64(before - f64::from(frame.scroll_height()));
-                    fetching.set_value(false);
-                });
             });
         }
     };
@@ -267,6 +293,7 @@ fn Stream(room: Room) -> impl IntoView {
         match ready {
             Some(true) => {
                 room.jump.set(None);
+                draw_rest();
                 dom::after_paint(move || highlight(seq));
             }
             Some(false) => {
@@ -284,11 +311,32 @@ fn Stream(room: Room) -> impl IntoView {
         }
     });
 
+    // What comes in at the end pushes the rest up gently. Not while the chat is still opening.
+    let lines = NodeRef::<html::Div>::new();
+    let settled = StoredValue::new(false);
+    Effect::new(move |_| {
+        settled.set_value(false);
+        if phase.with(|phase| *phase == Phase::Ready) && whole.get() {
+            dom::later(400, move || {
+                let _ = settled.try_set_value(true);
+            });
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(lines) = lines.get() {
+            motion::climb(&lines, move || {
+                settled.try_get_value() == Some(true)
+                    && at_bottom.try_get_untracked() == Some(true)
+                    && fetching.try_get_value() == Some(false)
+            });
+        }
+    });
+
     let to_latest = move || {
         if room.line.with_untracked(|l| l.has_newer) {
             app.load_messages(room, None);
         } else if let Some(frame) = frame() {
-            frame.set_scroll_top(0);
+            dom::glide_to(&frame, 0);
         }
     };
     Effect::new(move |before: Option<u32>| {
@@ -324,7 +372,7 @@ fn Stream(room: Room) -> impl IntoView {
     view! {
         <div class="stream">
             <div class="scroller" node_ref=scroller on:scroll=move |_| on_scroll()>
-                <div class="lines" role="log" aria-label=t!("Messages")>
+                <div class="lines" class:late=late role="log" aria-label=t!("Messages") node_ref=lines>
                     {move || match phase.get() {
                         Phase::Empty | Phase::Loading => view! { <Skeleton rows=8/> }.into_any(),
                         Phase::Failed(error) => view! {
@@ -336,7 +384,7 @@ fn Stream(room: Room) -> impl IntoView {
                         }.into_any(),
                         Phase::Ready => view! {
                             <Show when=move || room.line.with(|l| !l.has_older)><Beginning room/></Show>
-                            <For each=move || items.get() key=Item::key let:item><Line room item items/></For>
+                            <For each=move || drawn.get() key=Item::key let:item><Line room item items/></For>
                         }.into_any(),
                     }}
                     <For each=runs key=|r| r.with_untracked(|r| r.id) let:run><LiveAnswer run/></For>
@@ -410,23 +458,52 @@ fn show_divider(_: i64) {
 
 pub fn highlight(seq: i64) {
     let Some(row) = dom::element(&format!("m{seq}")) else { return };
-    dom::scroll_to(&row, ScrollLogicalPosition::Center, false);
+    // Close by, one can follow the way there. Further away it would only take long.
+    let screen = f64::from(document().document_element().map_or(0, |e| e.client_height()));
+    let near = row.get_bounding_client_rect().top().abs() < 2.5 * screen;
+    dom::scroll_to(&row, ScrollLogicalPosition::Center, near);
     let _ = row.class_list().add_1("flash");
     dom::later(1_800, move || {
         let _ = row.class_list().remove_1("flash");
     });
 }
 
-/// The number of the last message inside the frame.
-fn last_visible(frame: &HtmlElement) -> Option<i64> {
+/// The last message inside the frame.
+fn last_in_sight(frame: &HtmlElement) -> Option<HtmlElement> {
     let bottom = frame.get_bounding_client_rect().bottom();
     let rows = frame.query_selector_all("[data-seq]").ok()?;
     (0..rows.length()).rev().find_map(|i| {
         let row: HtmlElement = rows.get(i)?.dyn_into().ok()?;
         // Seeing the beginning of a message counts as reading it.
-        (row.get_bounding_client_rect().top() + 24.0 < bottom)
-            .then(|| row.get_attribute("data-seq")?.parse().ok())?
+        (row.get_bounding_client_rect().top() + 24.0 < bottom).then_some(row)
     })
+}
+
+/// Its number.
+fn last_visible(frame: &HtmlElement) -> Option<i64> {
+    last_in_sight(frame)?.get_attribute("data-seq")?.parse().ok()
+}
+
+/// Puts more messages above or below while those in sight stay where they are. Browsers try to do that by themselves, but not
+/// all of them, and with a list that hangs from its lower end they get it wrong.
+fn hold_still(frame: &HtmlElement, change: impl FnOnce()) {
+    let row = last_in_sight(frame);
+    let place = |row: &HtmlElement| row.get_bounding_client_rect().top();
+    let before = row.as_ref().map(place);
+    let _ = frame.style().set_property("overflow-anchor", "none");
+    change();
+    let frame = frame.clone();
+    request_animation_frame(move || {
+        if let Some((row, before)) = row.filter(|row| row.is_connected()).zip(before) {
+            let moved = (place(&row) - before).round();
+            if moved != 0.0 {
+                frame.set_scroll_top_f64(frame.scroll_top_f64() + moved);
+            }
+        }
+        dom::after_paint(move || {
+            let _ = frame.style().remove_property("overflow-anchor");
+        });
+    });
 }
 
 #[component]
@@ -439,22 +516,23 @@ fn Line(room: Room, item: Item, items: Memo<Vec<Item>>) -> impl IntoView {
             view! { <p class="note" data-seq=row.seq id=format!("m{}", row.seq)>{text}</p> }.into_any()
         }
         Item::Sheet(rows) => {
-            let first = rows[0].id;
-            // A sheet watches its own messages, so a new one adds a line instead of drawing the whole sheet again.
-            let rows = Memo::new(move |before: Option<&Vec<Row>>| {
-                items
-                    .with(|items| {
-                        items.iter().find_map(|i| match i {
-                            Item::Sheet(rows) if rows[0].id == first => Some(rows.clone()),
-                            _ => None,
-                        })
-                    })
-                    .or_else(|| before.cloned())
-                    .unwrap_or_default()
-            });
-            view! { <Sheet place=Place { room, thread_root: None } rows/> }.into_any()
+            view! { <Sheet place=Place { room, thread_root: None } rows=growing(items, rows)/> }.into_any()
         }
     }
+}
+
+/// The messages of one sheet. It watches them by itself, so a new one adds a line instead of drawing the whole sheet again.
+pub fn growing(items: Memo<Vec<Item>>, rows: Vec<Row>) -> Memo<Vec<Row>> {
+    let first = rows[0].id;
+    Memo::new(move |before: Option<&Vec<Row>>| {
+        let now = items.with(|items| {
+            items.iter().find_map(|i| match i {
+                Item::Sheet(rows) if rows[0].id == first => Some(rows.clone()),
+                _ => None,
+            })
+        });
+        now.or_else(|| before.cloned()).unwrap_or_default()
+    })
 }
 
 /// The "new messages" line, with an offer to let the AI sum up what was missed.

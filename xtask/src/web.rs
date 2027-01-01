@@ -49,6 +49,7 @@ const STYLES: &[&str] = &[
     "panel.css",
     "pages.css",
     "auth.css",
+    "motion.css",
 ];
 
 pub fn build(mode: Mode) -> Result<()> {
@@ -86,6 +87,8 @@ pub fn build(mode: Mode) -> Result<()> {
     let mut assets = Assets { dir: dist.join("assets"), squeeze: mode == Mode::Small, total: 0 };
     let css = assets.add("hubbub", "css", css.as_bytes())?;
     let theme = assets.add("theme", "js", &fs::read(web.join("static/theme.js"))?)?;
+    let studio = assets.add("studio", "js", &fs::read(web.join("static/studio.js"))?)?;
+    let sound = assets.add("sound", "js", &fs::read(web.join("static/sound.js"))?)?;
     let module = assets.add("hubbub", "wasm", &module)?;
     let script = assets.add("hubbub", "js", &script)?;
     let boot = format!(
@@ -97,6 +100,8 @@ pub fn build(mode: Mode) -> Result<()> {
     for (key, value) in [
         ("{{css}}", &css),
         ("{{theme}}", &theme),
+        ("{{studio}}", &studio),
+        ("{{sound}}", &sound),
         ("{{script}}", &script),
         ("{{module}}", &module),
         ("{{boot}}", &boot),

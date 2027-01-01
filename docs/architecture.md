@@ -47,6 +47,14 @@ Files above 8 MB travel in parts, three at a time. A part that got lost is sent 
 
 Devices talk to each other directly with WebRTC, everybody with everybody, which is why eight are the limit. The server keeps a *seat* for every device in a call and passes on the few messages with which two of them find each other. A device says every 15 seconds that it is still there; a seat that goes silent is taken away, so a closed laptop does not stay in a call for ever. See [`calls.rs`](../crates/server/src/calls.rs) and, on the other side, [`calls/line.rs`](../crates/web/src/calls/line.rs): four fixed places for voice, camera, screen and the sound of the screen, so switching something on never needs a new round of negotiation.
 
+When a direct line does not come about, or breaks, the two devices take the way through the server until there is one (again). Each of them keeps a second WebSocket open for that during a call, [`relay.rs`](../crates/server/src/relay.rs). It knows two things: *these seats get my packets*, and *tell this seat something*. Packets that a slow device cannot take in time are dropped, pictures before sound. Everything else happens in the app, in [`calls/`](../crates/web/src/calls):
+
+- `detour.rs` decides who takes this way, sends and receives.
+- `seal.rs` has the keys and the packets. Every packet is numbered, so a missing or repeated one is noticed.
+- `pace.rs` finds out how much the network can carry. The others say a few times per second what they have got. When that falls behind, pictures get smaller, or stop for a moment, until the road is free again. Its tests simulate whole calls on narrow and uneven roads.
+- `plain.rs` packs speech for browsers that have no encoder for it.
+- [`studio.js`](../crates/web/static/studio.js) and [`sound.js`](../crates/web/static/sound.js) talk to the microphone, the camera, the loudspeaker and the encoders of the browser (WebCodecs, audio worklets). They are loaded with the first call.
+
 ## Hearing about things while Hubbub is closed
 
 A small script stays behind in the browser ([`sw.js`](../crates/web/static/sw.js)). The server waits two seconds after a message, and whoever has read it on some device by then is left in peace. Everybody else gets a sealed note through the service of their browser ([`push.rs`](../crates/server/src/push.rs)). The same script keeps the app itself on the device, so it opens without a network.
@@ -109,6 +117,8 @@ Everything else is a small web page that someone's AI wrote. The server never ru
 ## The web app
 
 [Leptos](https://leptos.dev) with fine-grained signals: a new message creates one element, it does not compare the whole list. [`state/`](../crates/web/src/state) keeps the chats and applies events; [`screens/`](../crates/web/src/screens) draws them; [`ui/`](../crates/web/src/ui) has the parts they share. Styles are plain CSS with every color and distance in [`tokens.css`](../crates/web/style/tokens.css). `cargo xtask web` compiles, shrinks and compresses it all, gives the files names that change with their content, and the server carries them inside its own executable.
+
+How things move is in [`motion.rs`](../crates/web/src/motion.rs) and [`motion.css`](../crates/web/style/motion.css). One page blends into the next with view transitions, and rows that change their place glide there. Only places and transparency are animated, because the browser can do that without working out the page again. Nobody has to wait for it either: whoever presses something meanwhile ends the movement, and the press counts for the new page. Nothing moves for people who asked their device for less movement. A chat draws its last messages first and the ones above them right after, so that it opens at once however long it is.
 
 An app that stays open for days gets older than its server. When a connection starts, the server says which version it hands out. A page that is another one offers to reload, and does so by itself once nobody looks at it and nothing would be cut off.
 

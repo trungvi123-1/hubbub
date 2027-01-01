@@ -16,6 +16,7 @@ mod languages;
 mod later;
 mod plugins;
 mod push;
+mod relay;
 mod search;
 mod secret;
 mod spaces;

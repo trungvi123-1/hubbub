@@ -62,10 +62,22 @@ People can send files up to 2 GB, or less with `HUBBUB_MAX_FILE_MB`. Large files
 
 ## Calls
 
-Sound and pictures go straight from one device to the other. Your server only introduces them to each other, so calls cost it next to nothing. Two helpers can be necessary for that:
+There is nothing to set up. Sound and pictures go straight from one device to the other where that is possible. Your server only introduces the devices to each other then, so calls cost it next to nothing.
+
+Many mobile, company and home networks do not let devices reach each other. After a second and a half without a direct line, the two talk **through your server**, over a WebSocket, which works wherever Hubbub itself works. The devices encrypt everything between themselves, so your server passes on what it cannot open. As soon as there is a direct line, they move over to it. What this costs your server:
+
+| | In and out, for every person whose call takes this way |
+| --- | --- |
+| Voice | about 80 kbit/s |
+| Camera | up to 1.1 Mbit/s, and less on slow networks or with more people |
+| Shared screen | up to 1.4 Mbit/s |
+
+`HUBBUB_CALLS_THROUGH_SERVER=false` switches it off.
+
+Two helpers make direct lines more likely:
 
 - **STUN** tells a device which address it has on the internet. Hubbub uses a public one from Cloudflare. `HUBBUB_STUN` names others, and `none` switches it off, which is fine when everybody is in the same network.
-- **TURN** passes a call on when two devices cannot reach each other at all, which happens in many company and mobile networks. You have to run it yourself, for example with [coturn](https://github.com/coturn/coturn):
+- **TURN** passes a call on like your server does, but without the detour over TCP, so sound and pictures suffer less when a network loses packets. It is worth it when many people call each other. You have to run it yourself, for example with [coturn](https://github.com/coturn/coturn):
 
 ```
 # /etc/turnserver.conf
@@ -76,7 +88,7 @@ realm=chat.example.com
 
 Then set `HUBBUB_TURN=turn:turn.example.com:3478` and the same text as `HUBBUB_TURN_SECRET`. Hubbub makes passwords from it that expire by themselves. Several addresses are separated by commas.
 
-People in a call can find out each other's internet address, as in every app that connects devices directly. If you do not want that, `HUBBUB_CALLS_RELAY_ONLY=true` sends every call through your TURN server.
+People in a call can find out each other's internet address, as in every app that connects devices directly. If you do not want that, `HUBBUB_CALLS_RELAY_ONLY=true` sends every call through your TURN server, or through Hubbub itself if you have none.
 
 ## Notifications
 
@@ -89,6 +101,20 @@ People's API keys are encrypted before they are saved. The key for that comes fr
 ## More than one server
 
 Start as many as you like behind a load balancer. They only have to share the database, `HUBBUB_MASTER_KEY` and the bucket. Messages travel between them through PostgreSQL, so there is no Redis or message queue to run, and it does not matter which server a person lands on.
+
+There is one exception: devices whose call goes through the server have to meet on the same one. So let the load balancer choose by the number of the call for addresses of the form `/api/calls/<call>/relay/<device>`. In nginx:
+
+```
+map $uri $meeting_point {
+    "~^/api/calls/(?<call>[^/]+)/relay/"  $call;
+    default                               $request_id;
+}
+upstream hubbub {
+    hash $meeting_point consistent;
+    server 10.0.0.1:8080;
+    server 10.0.0.2:8080;
+}
+```
 
 - `/healthz` answers as long as the process is alive.
 - `/readyz` answers when the database can be reached too. Use this one for the load balancer.

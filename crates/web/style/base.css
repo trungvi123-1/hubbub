@@ -1,7 +1,7 @@
 /* ---- Foundation ---- */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; overflow-x: clip; }
-html { scrollbar-color: var(--color-edge) transparent; scrollbar-width: thin; -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--color-field);
@@ -32,6 +32,20 @@ time { font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
 input[type="search"]::-webkit-search-cancel-button { appearance: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- Scroll bars ---- */
+/* Slim, without arrows, there wherever something can be scrolled, and stronger under the pointer. Touch screens have their own. */
+@media (hover: hover) and (pointer: fine) {
+  :root { --bar-width: 10px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { min-height: 2.75rem; border: 2px solid transparent; border-radius: 5px; background: var(--color-bar) padding-box; }
+  ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--color-bar-2); }
+  :is(.pop, .dialog, .hints)::-webkit-scrollbar-track { margin-block: var(--space-xs); }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--color-bar) transparent; } }
+}
+:is(.strip, .rail, .call) { --color-bar: color-mix(in oklab, var(--color-field-ink) 26%, transparent); --color-bar-2: color-mix(in oklab, var(--color-field-ink) 50%, transparent); }
+
 .quiet { color: var(--color-muted); font-size: var(--text-sm); }
 .tone-muted { color: var(--color-muted); }
 .tone-accent { color: var(--color-accent); }
@@ -47,8 +61,8 @@ input[type="search"]::-webkit-search-cancel-button { appearance: none; }
 
 /* Sent, and seen */
 .receipt { width: 1.125rem; height: 0.75rem; flex: none; display: block; fill: none; stroke: var(--color-muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.receipt .second { transition: transform var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
-@starting-style { .receipt .second { opacity: 0; transform: translateX(-4px); } }
+.receipt .fresh { transition: transform var(--dur-short) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
+@starting-style { .receipt .fresh { opacity: 0; transform: translateX(-4px); } }
 .receipt.read { stroke: var(--color-accent); }
 
 /* Voices, while something is on its way */

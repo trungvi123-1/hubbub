@@ -8,7 +8,7 @@ use hubbub_protocol::{
 use leptos::prelude::*;
 
 /// What one person says within this time goes onto the same sheet.
-const SAME_BREATH: Millis = 5 * 60_000;
+pub const SAME_BREATH: Millis = 5 * 60_000;
 const KEEP: usize = 900;
 
 #[derive(Clone)]
@@ -151,10 +151,6 @@ impl Item {
             Self::Sheet(rows) => Key::Row(rows[0].id),
         }
     }
-
-    pub fn size(&self) -> usize {
-        if let Self::Sheet(rows) = self { rows.len() } else { 1 }
-    }
 }
 
 /// Splits the messages into days and sheets, and places the "new messages" line.
@@ -186,6 +182,29 @@ pub fn arrange(line: &Timeline, day: impl Fn(Millis) -> i64) -> Vec<Item> {
         before = Some(message);
     }
     items
+}
+
+/// The end of the list, with at least so many messages.
+pub fn latest(items: &[Item], wanted: usize) -> &[Item] {
+    let mut seen = 0;
+    let from = items.iter().rposition(|item| {
+        seen += match item {
+            Item::Sheet(rows) => rows.len(),
+            Item::Note(_) => 1,
+            Item::Day(_) | Item::Unread => 0,
+        };
+        seen >= wanted
+    });
+    &items[from.unwrap_or(0)..]
+}
+
+/// Whether something that the same person says right now belongs to this message.
+pub fn goes_on(last: &Message, at: Millis) -> bool {
+    last.kind == MessageKind::Text
+        && at - last.created_at < SAME_BREATH
+        && last.via.is_none()
+        && last.card.is_none()
+        && !last.deleted
 }
 
 fn same_breath(a: &Message, b: &Message) -> bool {
@@ -227,7 +246,11 @@ mod tests {
 
     /// `[` opens a sheet, `]` closes it, `|` is a new day, `~` the line above new messages.
     fn draw(line: &Timeline) -> String {
-        arrange(line, |at| at / 86_400_000)
+        show(&arrange(line, |at| at / 86_400_000))
+    }
+
+    fn show(items: &[Item]) -> String {
+        items
             .iter()
             .map(|item| match item {
                 Item::Day(_) => "|".to_owned(),
@@ -238,6 +261,19 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn the_end_of_a_chat_can_be_drawn_first() {
+        let mut line = Timeline::default();
+        line.fill(page(vec![said(1, 1, 0), said(2, 1, 1), said(3, 2, 2), said(4, 2, 3), said(5, 1, 4)]));
+        let all = arrange(&line, |at| at / 86_400_000);
+        assert_eq!(show(&all), "|[1,2][3,4][5]");
+        assert_eq!(show(latest(&all, 1)), "[5]");
+        assert_eq!(show(latest(&all, 2)), "[3,4][5]", "what belongs together stays together");
+        assert_eq!(show(latest(&all, 4)), "[1,2][3,4][5]");
+        assert_eq!(show(latest(&all, 50)), show(&all), "there are no more than that");
+        assert_eq!(show(latest(&[], 5)), "");
     }
 
     #[test]

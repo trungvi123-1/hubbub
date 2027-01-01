@@ -1,5 +1,7 @@
 //! The composer: typing, pasting, dropping files, `/` commands, `@` mentions, and help from the AI.
 
+use std::cell::Cell;
+
 use hubbub_protocol::{
     MessageId, Millis, Uuid,
     ai::{AiTask, RewriteStyle, TONGUES},
@@ -359,6 +361,7 @@ fn Editor(place: Place) -> impl IntoView {
     let picking = RwSignal::new(false);
     let waiting = RwSignal::new(false);
     let hold = Hold::new(planning);
+    draw_emoji_ahead();
     // The draft the AI is rewriting, with the original to go back to.
     let rewriting = RwSignal::new(None::<(ArcRwSignal<Run>, String)>);
     let typed_at = StoredValue::new(0i64);
@@ -1149,6 +1152,34 @@ pub fn used_emoji(emoji: &str) {
     list.insert(0, emoji.to_owned());
     list.truncate(8);
     dom::remember("emoji", &list.join(" "));
+}
+
+/// Windows takes a moment for every emoji that it has not drawn before. So that the whole panel does not come late the first
+/// time, they are drawn ahead of time and out of sight, a few at a time, whenever there is nothing else to do.
+fn draw_emoji_ahead() {
+    thread_local!(static BEGUN: Cell<bool> = const { Cell::new(false) });
+    if BEGUN.replace(true) {
+        return;
+    }
+    spawn_local(async {
+        // The chat comes first.
+        dom::sleep(1_500).await;
+        let (Some(body), Ok(place)) = (document().body(), document().create_element("div")) else { return };
+        place.set_class_name("emoji-ahead");
+        let _ = place.set_attribute("aria-hidden", "true");
+        let _ = body.append_child(&place);
+        let all = emoji_groups().map(|(_, list)| list).join(" ");
+        for some in all.split(' ').collect::<Vec<_>>().chunks(4) {
+            // Safari never says when it is idle, and its emoji are quick anyway.
+            if !dom::idle().await {
+                break;
+            }
+            place.set_text_content(Some(&some.join(" ")));
+            // Asking for its size makes the browser do the work now.
+            let _ = place.get_bounding_client_rect();
+        }
+        place.remove();
+    });
 }
 
 #[component]

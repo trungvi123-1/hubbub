@@ -38,7 +38,7 @@ pub use self::{
 use crate::{
     api,
     calls::Talk,
-    dom, outside,
+    dom, motion, outside,
     prefs::{self, Look},
     route::Route,
     secret::Secret,
@@ -147,6 +147,8 @@ pub struct App {
     pub from_google: RwSignal<Option<FromGoogle>>,
     pub link: RwSignal<Link>,
     pub route: RwSignal<Route>,
+    /// Where the address leads. The page follows a moment later, when the browser is ready to blend it in.
+    heading: StoredValue<Option<Route>>,
     /// Someone is looking at the window.
     pub awake: RwSignal<bool>,
     /// The version of the app that the server has now, when this page is another one.
@@ -215,6 +217,7 @@ impl App {
             from_google: RwSignal::new(None),
             link: RwSignal::new(Link::Connecting),
             route: RwSignal::new(Route::Home),
+            heading: StoredValue::new(None),
             awake: RwSignal::new(true),
             newer: RwSignal::new(None),
             look: RwSignal::new(Look::load()),
@@ -244,9 +247,13 @@ impl App {
     }
 
     fn start(self) {
-        self.read_address();
+        self.show(address(), false);
         self.back_from_google();
-        dom::listen::<web_sys::Event>(&window(), "popstate", move |_| self.read_address());
+        dom::listen::<web_sys::Event>(&window(), "popstate", move |event| {
+            // On an iPhone, the page has already moved along with the finger.
+            let moved = js_sys::Reflect::get(&event, &"hasUAVisualTransition".into());
+            self.show(address(), !moved.is_ok_and(|moved| moved.is_truthy()));
+        });
         dom::listen::<web_sys::MouseEvent>(&document(), "click", move |event| self.follow_link(&event));
 
         let look = move || {
@@ -381,29 +388,39 @@ impl App {
 
     // ---- Addresses ----
 
-    fn read_address(self) {
-        let location = window().location();
-        let route = Route::parse(&location.pathname().unwrap_or_default(), &location.search().unwrap_or_default());
-        self.route.set(route);
+    /// Puts a page on the screen, with the movement that goes with it.
+    fn show(self, route: Route, moves: bool) {
+        self.heading.set_value(Some(route.clone()));
+        let change = self.route.with_untracked(|now| now.change_to(&route, dom::is_narrow()));
+        let show = move || {
+            // Somebody in a hurry may be on the way to yet another page.
+            if self.heading.with_value(|heading| heading.as_ref() == Some(&route)) {
+                self.route.set(route);
+            }
+        };
+        match change.filter(|_| moves && self.session.get_untracked() == Session::SignedIn) {
+            Some(change) => motion::blend(change, show),
+            None => show(),
+        }
     }
 
     pub fn go(self, route: Route) {
         self.overlay.set(None);
-        if self.route.get_untracked() == route {
+        if self.heading.with_value(|heading| heading.as_ref() == Some(&route)) {
             // Pressing the same message again still has to jump to it.
             self.route.update(|_| {});
             return;
         }
         let href = route.href();
         let _ = window().history().and_then(|h| h.push_state_with_url(&"".into(), "", Some(&href)));
-        self.route.set(route);
+        self.show(route, true);
     }
 
     /// Changes the address without adding a step to the back button.
     pub fn replace(self, route: Route) {
         let href = route.href();
         let _ = window().history().and_then(|h| h.replace_state_with_url(&"".into(), "", Some(&href)));
-        self.route.set(route);
+        self.show(route, false);
     }
 
     /// Links in the app are ordinary `<a>` elements, so opening them in a new tab works too.
@@ -510,6 +527,9 @@ impl App {
     }
 
     pub fn dismiss(self, id: Uuid) {
+        if let Some(toast) = dom::element(&format!("toast-{id}")) {
+            motion::fade_away(&toast, "translateY(8px)");
+        }
         self.toasts.update(|list| list.retain(|t| t.id != id));
     }
 
@@ -745,6 +765,12 @@ impl App {
         }
         spawn_local(room.load(self, around));
     }
+}
+
+/// What the address bar says.
+fn address() -> Route {
+    let location = window().location();
+    Route::parse(&location.pathname().unwrap_or_default(), &location.search().unwrap_or_default())
 }
 
 impl Default for App {

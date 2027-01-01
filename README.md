@@ -30,7 +30,7 @@ Hubbub is as quick and calm as a messenger, and has the threads, channels and co
 | **Widgets** | Say what you need in the chat, and your AI builds it on the spot, live for everybody |
 | **Plugins** | Commands, buttons and cards that run in a WebAssembly sandbox. Seven are included |
 | **Bots** | They answer in your groups by themselves: with words you wrote down, with your AI, or at a time you picked. No code needed |
-| **Calls** | Voice, video and screen sharing for up to eight devices, straight from device to device |
+| **Calls** | Voice, video and screen sharing for up to eight devices, straight from device to device, or through your server when a network does not allow that |
 | **Secret chats** | End-to-end encrypted between two devices, with messages that can vanish |
 | **Files** | Up to 2 GB each. An upload goes on where it stopped when the connection breaks |
 | **Later** | Messages that go out at a time you choose, and reminders for yourself |
@@ -120,7 +120,7 @@ Everything is set with environment variables. These are the ones that most serve
 | `HUBBUB_TRUST_PROXY` | `false` | Set it behind a reverse proxy |
 | `HUBBUB_MASTER_KEY` | made at the first start | Encrypts people's API keys. Back it up |
 | `HUBBUB_S3_BUCKET`, … | none | Keeps files in Amazon S3, Cloudflare R2, Backblaze B2, MinIO and the like |
-| `HUBBUB_TURN`, … | none | A relay for calls between networks that block the direct way |
+| `HUBBUB_CALLS_THROUGH_SERVER` | `true` | Passes calls on when devices cannot reach each other directly |
 
 ## How it works
 

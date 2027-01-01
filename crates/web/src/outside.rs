@@ -111,6 +111,48 @@ pub fn is_apple_mobile() -> bool {
     agent.contains("iPhone") || agent.contains("iPad") || agent.contains("Macintosh") && touch > 1.0
 }
 
+pub fn is_android() -> bool {
+    window().navigator().user_agent().unwrap_or_default().contains("Android")
+}
+
+/// The app whose built-in browser this is. Links from its chats open there, but such a browser hands out no microphone and
+/// shows no notifications.
+pub fn host_app() -> Option<&'static str> {
+    host_in(&window().navigator().user_agent().unwrap_or_default())
+}
+
+fn host_in(agent: &str) -> Option<&'static str> {
+    const APPS: [(&str, &str); 11] = [
+        ("Orca-Android", "Messenger"),
+        ("MESSENGER", "Messenger"),
+        ("MessengerForiOS", "Messenger"),
+        ("FB_IAB", "Facebook"),
+        ("FBAN", "Facebook"),
+        ("FBAV", "Facebook"),
+        ("Instagram", "Instagram"),
+        ("Zalo", "Zalo"),
+        ("BytedanceWebview", "TikTok"),
+        ("musical_ly", "TikTok"),
+        ("TikTok", "TikTok"),
+    ];
+    APPS.into_iter().find(|(mark, _)| agent.contains(mark)).map(|(_, name)| name)
+}
+
+/// Opens this page in the browser of the device, as far as the app around it allows that.
+pub fn leave_host() {
+    let location = window().location();
+    let address = location.href().unwrap_or_default();
+    let Some((scheme, rest)) = address.split('#').next().and_then(|address| address.split_once("://")) else {
+        return;
+    };
+    let way_out = if is_android() {
+        format!("intent://{rest}#Intent;scheme={scheme};action=android.intent.action.VIEW;end")
+    } else {
+        format!("x-safari-{scheme}://{rest}")
+    };
+    let _ = location.set_href(&way_out);
+}
+
 /// Lets the browser ask whether to install Hubbub. It only does so right after a click.
 pub fn install() {
     let Ok(offer) = Reflect::get(&window(), &"hubbubInstall".into()) else { return };
@@ -247,5 +289,39 @@ pub fn count(unread: i64) {
     let name = if unread > 0 { "setAppBadge" } else { "clearAppBadge" };
     if let Ok(set) = Reflect::get(&navigator, &name.into()).and_then(|f| f.dyn_into::<Function>()) {
         let _ = if unread > 0 { set.call1(&navigator, &(unread as f64).into()) } else { set.call0(&navigator) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_the_browsers_inside_other_apps() {
+        for (agent, app) in [
+            (
+                "Mozilla/5.0 (Linux; Android 10; K; wv) Chrome/157.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/591.1;]",
+                Some("Facebook"),
+            ),
+            (
+                "Mozilla/5.0 (Linux; Android 10; K; wv) Chrome/157.0.0.0 [FB_IAB/Orca-Android;FBAV/500.0;]",
+                Some("Messenger"),
+            ),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) [FBAN/MessengerForiOS;FBAV/500.0]",
+                Some("Messenger"),
+            ),
+            (
+                "Mozilla/5.0 (Linux; Android 17; ) Chrome/157.0.0.0 Mobile Safari/537.36 Zalo android/261202911",
+                Some("Zalo"),
+            ),
+            ("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/159.0.0.0 Mobile Safari/537.36", None),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/26.6.1 Mobile/15E148 Safari/604.1",
+                None,
+            ),
+        ] {
+            assert_eq!(host_in(agent), app, "{agent}");
+        }
     }
 }

@@ -2,11 +2,14 @@
 
 use std::time::Duration;
 
-use js_sys::Promise;
+use js_sys::{Function, Promise, Reflect};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Element, HtmlElement, ScrollBehavior, ScrollIntoViewOptions, ScrollLogicalPosition, Storage};
+use web_sys::{
+    Element, HtmlElement, ScrollBehavior, ScrollIntoViewOptions, ScrollLogicalPosition, ScrollToOptions, Storage,
+    WheelEvent,
+};
 
 fn storage() -> Option<Storage> {
     window().local_storage().ok().flatten()
@@ -63,6 +66,16 @@ pub async fn sleep(ms: i32) {
     let _ = JsFuture::from(promise).await;
 }
 
+/// Waits until the browser has nothing better to do. Returns `false` where a browser cannot tell.
+pub async fn idle() -> bool {
+    let wait = Reflect::get(&window(), &"requestIdleCallback".into()).and_then(|f| f.dyn_into::<Function>());
+    let Ok(wait) = wait else { return false };
+    let promise = Promise::new(&mut |resolve, _| {
+        let _ = wait.call1(&window(), &resolve);
+    });
+    JsFuture::from(promise).await.is_ok()
+}
+
 /// Runs once the latest change is on the screen.
 pub fn after_paint(f: impl FnOnce() + 'static) {
     request_animation_frame(move || {
@@ -93,6 +106,30 @@ pub fn scroll_to(element: &Element, at: ScrollLogicalPosition, smooth: bool) {
         ScrollBehavior::Instant
     });
     element.scroll_into_view_with_scroll_into_view_options(&options);
+}
+
+/// Scrolls to a place. From far away it jumps most of the way, so that nobody has to wait.
+pub fn glide_to(frame: &HtmlElement, top: i32) {
+    let (now, reach) = (frame.scroll_top(), 2 * frame.client_height());
+    if prefers_still() {
+        return frame.set_scroll_top(top);
+    }
+    if (now - top).abs() > reach {
+        frame.set_scroll_top(top + reach * (now - top).signum());
+    }
+    let options = ScrollToOptions::new();
+    options.set_top(top.into());
+    options.set_behavior(ScrollBehavior::Smooth);
+    frame.scroll_to_with_scroll_to_options(&options);
+}
+
+/// A row of tabs can be wider than its place. Most mice have no wheel for that direction, so the ordinary one does it.
+pub fn roll_sideways(event: &WheelEvent) {
+    let under = event.target().and_then(|t| t.dyn_into::<Element>().ok());
+    let Some(row) = under.and_then(|e| e.closest(".tabs").ok().flatten()) else { return };
+    if event.delta_x() == 0.0 && row.scroll_width() > row.client_width() {
+        row.set_scroll_left(row.scroll_left() + event.delta_y() as i32);
+    }
 }
 
 pub fn matches(query: &str) -> bool {
@@ -140,6 +177,20 @@ pub async fn copy(text: &str) -> bool {
         return false;
     }
     JsFuture::from(clipboard.write_text(text)).await.is_ok()
+}
+
+/// Asks the device to leave its screen on. That ends with [`let_sleep`], or when nobody looks at the page any more.
+pub async fn keep_awake() -> Option<JsValue> {
+    let keeper = Reflect::get(&window().navigator(), &"wakeLock".into()).ok()?;
+    let request: Function = Reflect::get(&keeper, &"request".into()).ok()?.dyn_into().ok()?;
+    let asked: Promise = request.call1(&keeper, &"screen".into()).ok()?.dyn_into().ok()?;
+    JsFuture::from(asked).await.ok()
+}
+
+pub fn let_sleep(lock: &JsValue) {
+    if let Ok(release) = Reflect::get(lock, &"release".into()).and_then(|f| f.dyn_into::<Function>()) {
+        let _ = release.call0(lock);
+    }
 }
 
 /// Minutes from UTC, for example 420 in Vietnam.
@@ -234,6 +285,12 @@ pub fn origin() -> String {
 pub fn version() -> String {
     let program = document().query_selector("link[rel=preload][href$='.wasm']").ok().flatten();
     program.and_then(|link| link.get_attribute("href")).unwrap_or_default()
+}
+
+/// The address of a part that is only loaded when it is needed. `index.html` lists them.
+pub fn part(name: &str) -> Option<String> {
+    let link = document().query_selector(&format!("link[data-part={name}]")).ok().flatten()?;
+    link.get_attribute("href")
 }
 
 pub fn reload() {

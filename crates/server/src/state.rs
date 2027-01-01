@@ -8,7 +8,7 @@ use tokio::sync::broadcast;
 
 use crate::{
     ai::Runs, config::Config, hub::Hub, limiter::Limiter, outbound::Outbound, plugins::host::PluginHost,
-    push::Signer, storage::Storage, vault::Vault,
+    push::Signer, relay::Relay, storage::Storage, vault::Vault,
 };
 
 /// Everything the server's parts share. Cloning is cheap: it is one pointer.
@@ -19,6 +19,7 @@ pub struct Inner {
     pub config: Config,
     pub db: PgPool,
     pub hub: Hub,
+    pub relay: Relay,
     pub vault: Vault,
     pub limiter: Limiter,
     pub storage: Storage,
@@ -50,6 +51,7 @@ impl App {
         let vault = Vault::open(config.master_key, &config.data_dir)?;
         Ok(Self(Arc::new(Inner {
             hub: Hub::default(),
+            relay: Relay::default(),
             push: Signer::new(&vault)?,
             vault,
             limiter: Limiter::new(config.unlimited),

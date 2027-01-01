@@ -24,7 +24,7 @@ use super::{
     workshop::Workshop,
 };
 use crate::{
-    dom,
+    dom, motion,
     prefs::Look,
     route::{Route, Side},
     state::{App, Overlay, Room, Session, use_app},
@@ -48,6 +48,7 @@ pub fn Shell() -> impl IntoView {
         }
         look
     });
+    motion::never_in_the_way();
     let _ = window_event_listener(leptos::ev::beforeunload, |event| {
         // The browser asks whether they really want to leave.
         if upload::is_busy() {
@@ -80,7 +81,11 @@ pub fn Shell() -> impl IntoView {
 fn Desk() -> impl IntoView {
     let app = use_app();
     let keys = window_event_listener(leptos::ev::keydown, move |event| shortcuts(app, &event));
-    on_cleanup(move || keys.remove());
+    let wheel = window_event_listener(leptos::ev::wheel, |event| dom::roll_sideways(&event));
+    on_cleanup(move || {
+        keys.remove();
+        wheel.remove();
+    });
     // When the server has a newer app, the page starts again as soon as nobody looks at it.
     Effect::new(move |_| {
         let Some(newer) = app.newer.get() else { return };

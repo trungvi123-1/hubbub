@@ -228,32 +228,18 @@ impl Room {
         }
     }
 
-    pub async fn load_older(self) -> bool {
+    /// The messages before the first one that is here. They still have to be put in.
+    pub async fn older_page(self) -> Option<MessagePage> {
         let first = self
             .line
-            .with_untracked(|l| (l.is_ready() && l.has_older).then(|| l.rows.first().map(|r| r.seq)).flatten());
-        let Some(first) = first else { return false };
-        let path = format!("/chats/{}/messages?before={first}&limit={PAGE}", self.id);
-        match api::get::<MessagePage>(&path).await {
-            Ok(page) => {
-                self.line.update(|l| l.older(page));
-                true
-            }
-            Err(_) => false,
-        }
+            .with_untracked(|l| (l.is_ready() && l.has_older).then(|| l.rows.first().map(|r| r.seq)))??;
+        api::get(&format!("/chats/{}/messages?before={first}&limit={PAGE}", self.id)).await.ok()
     }
 
-    pub async fn load_newer(self) -> bool {
-        let last = self.line.with_untracked(|l| (l.is_ready() && l.has_newer).then(|| l.last_seq()));
-        let Some(last) = last else { return false };
-        let path = format!("/chats/{}/messages?after={last}&limit={PAGE}", self.id);
-        match api::get::<MessagePage>(&path).await {
-            Ok(page) => {
-                self.line.update(|l| l.newer(page));
-                true
-            }
-            Err(_) => false,
-        }
+    /// The same for those after the last one.
+    pub async fn newer_page(self) -> Option<MessagePage> {
+        let last = self.line.with_untracked(|l| (l.is_ready() && l.has_newer).then(|| l.last_seq()))?;
+        api::get(&format!("/chats/{}/messages?after={last}&limit={PAGE}", self.id)).await.ok()
     }
 
     /// The next page of a long list.

@@ -26,6 +26,7 @@ mod outbound;
 mod plugins;
 mod presence;
 mod push;
+mod relay;
 mod search;
 mod secret;
 mod spaces;
@@ -46,6 +47,7 @@ use axum::{
     http::StatusCode,
     middleware,
     routing::get,
+    serve::ListenerExt,
 };
 use tokio::{net::TcpListener, sync::oneshot};
 use tower_http::{catch_panic::CatchPanicLayer, trace::TraceLayer};
@@ -86,6 +88,12 @@ pub async fn serve(
         storage = %app.storage.describe,
         "Hubbub is ready"
     );
+    // Small things have to leave at once: words that are typed, and above all the sound of a call.
+    let listener = listener.tap_io(|connection| {
+        if let Err(error) = connection.set_nodelay(true) {
+            tracing::debug!(%error, "a connection waits before it sends");
+        }
+    });
     axum::serve(listener, router(app).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown)
         .await?;
@@ -100,6 +108,7 @@ fn router(app: App) -> Router {
         .merge(chats::routes())
         .merge(spaces::routes())
         .merge(calls::routes())
+        .merge(relay::routes())
         .merge(messages::routes())
         .merge(activity::routes())
         .merge(files::routes())

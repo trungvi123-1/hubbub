@@ -34,6 +34,9 @@ pub enum Refused {
 impl Refused {
     pub fn why(self) -> &'static str {
         match self {
+            Self::NotAllowed | Self::Unavailable if crate::outside::host_app().is_some() => {
+                t!("The browser inside this app does not hand out the microphone. Open Hubbub in Chrome or Safari")
+            }
             Self::NotAllowed => {
                 t!("Hubbub may not use the microphone. You can allow it next to the address of this page")
             }

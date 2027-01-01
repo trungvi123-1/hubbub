@@ -13,7 +13,7 @@ use crate::{
     prefs::change_lang,
     route::Route,
     state::{FromGoogle, use_app},
-    ui::{Buzz, Glyph, GoogleMark, Icon, Wordmark},
+    ui::{Buzz, Glyph, GoogleMark, Icon, WayOut, Wordmark},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -59,6 +59,7 @@ pub fn Auth() -> impl IntoView {
     };
     view! {
         <main class="auth">
+            <WayOut/>
             <div class="auth-mark"><Wordmark opening=true/></div>
             {move || match step.get() {
                 Step::Checking => view! { <div class="auth-form"><Buzz/></div> }.into_any(),

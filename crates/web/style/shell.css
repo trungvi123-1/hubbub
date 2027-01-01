@@ -26,19 +26,19 @@
 @media (hover: hover) { .rail-search:hover { color: var(--color-field-ink); } }
 .rail .tabs { padding: var(--space-sm) var(--space-sm) var(--space-xs); flex: none; }
 .rail .tabs button { color: var(--color-field-ink-2); }
-.rail .tabs button[aria-selected="true"] { background: var(--color-field-2); color: var(--color-field-ink); }
+.rail .tabs button[aria-selected="true"] { --mark: var(--color-field-2); color: var(--color-field-ink); }
 @media (hover: hover) { .rail .tabs button:hover { color: var(--color-field-ink); } }
 
-.rooms { flex: 1; min-height: 0; overflow-y: auto; padding-left: var(--space-xs); scrollbar-color: var(--color-field-2) transparent; }
+.rooms { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-inline: var(--space-xs) calc(var(--space-xs) - var(--bar-width)); }
 .rooms .empty, .rooms .empty p, .rooms .empty > .icon { color: var(--color-field-ink-2); }
 .rooms .empty h2 { color: var(--color-field-ink); }
 .rooms .skeleton { padding: var(--space-xs); }
 .rooms .skeleton i, .rooms .skeleton span { background: var(--color-field-2); }
-.room { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-md) var(--space-xs) var(--space-xs); border-radius: 14px 0 0 14px; text-decoration: none; color: inherit; }
+.room { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-xs); border-radius: 14px; text-decoration: none; color: inherit; }
 .room:focus-visible { outline-offset: -2px; }
 @media (hover: hover) { .room:hover { background: var(--color-field-2); --color-face-ground: var(--color-field-2); } }
-/* The open row is the edge of the sheet to the right */
-.room[aria-current] { background: var(--color-paper); color: var(--color-ink); --color-face-ground: var(--color-paper); --color-focus: var(--color-primary); }
+/* The open row has the color of the sheet to the right */
+.room[aria-current] { --mark: var(--color-paper); background: none; color: var(--color-ink); --color-face-ground: var(--color-paper); --color-focus: var(--color-primary); }
 .room-text { display: grid; min-width: 0; }
 .room-top, .room-bottom { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; }
 .room-top strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -78,7 +78,10 @@
 
 @media (max-width: 84rem) {
   :root { --rail: 18rem; --side: 22rem; }
+  .rail .tabs button { padding-inline: var(--space-xs); }
 }
+/* In a low window, the chats need the room more than a hint does */
+@media (max-height: 36rem) { .nudge.hint { display: none; } }
 /* Narrower than this, the side panel covers the middle */
 @media (max-width: 74rem) {
   .app[data-view="side"] { grid-template-columns: var(--strip) var(--rail) minmax(0, 1fr); }
@@ -106,5 +109,8 @@
 /* Something worth doing on this device */
 .nudge { display: flex; align-items: center; gap: var(--space-xs); margin: var(--space-2xs) var(--space-sm); padding: var(--space-xs) var(--space-2xs) var(--space-xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-field-2); font-size: var(--text-sm); line-height: 1.35; flex: none; }
 .nudge p { flex: 1; min-width: 0; }
+.nudge .icon-btn { color: var(--color-field-ink); }
+.nudge.way-out { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.nudge.way-out .btn { grid-column: 1; justify-self: start; }
 .nudge .btn { background: var(--color-field-ink); color: var(--color-field); }
 @media (hover: hover) { .nudge .btn:hover:not(:disabled) { background: var(--color-field-ink-2); } }

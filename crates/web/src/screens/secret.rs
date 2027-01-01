@@ -8,6 +8,7 @@ use hubbub_protocol::{
     file::{FileKind, Voice},
     limits,
     secret::SecretId,
+    user::UserBrief,
 };
 use leptos::{html, prelude::*, task::spawn_local};
 use wasm_bindgen::JsCast;
@@ -21,11 +22,11 @@ use crate::{
     dom,
     route::Route,
     secret::{Entry, Secret, SecretFile, Stage, What},
-    state::use_app,
+    state::{timeline::SAME_BREATH, use_app},
     time,
     ui::{
         Avatar, Confirm, Dialog, Empty, Face, Glyph, Hold, Icon, IconButton, MenuItem, Popover, Receipt, Rich,
-        Size, Spot, rich::is_only_emoji,
+        Size, Spot, rich::is_only_emoji, tint,
     },
     upload::human_size,
 };
@@ -238,10 +239,34 @@ fn Row(id: SecretId, secret: Memo<Option<Secret>>, entry: Entry) -> impl IntoVie
     };
     let copy = StoredValue::new(body.clone());
     let has_text = !body.is_empty();
+    // Said by the same person as what is right above, and soon after it.
+    let joined = Memo::new(move |_| {
+        secret.with(|s| {
+            let mut before = None;
+            for entry in s.iter().flat_map(|s| s.shown()) {
+                if entry.id == key {
+                    break;
+                }
+                before = Some((entry.mine, entry.at, matches!(entry.what, What::Said { .. })));
+            }
+            before.is_some_and(|(who, when, said)| said && who == mine && at - when < SAME_BREATH)
+        })
+    });
+    let who = if mine {
+        app.me.with_untracked(|m| m.as_ref().map(|m| UserBrief::from(&m.user)))
+    } else {
+        secret.with_untracked(|s| s.as_ref().map(|s| s.peer.clone()))
+    };
+    let arriving = dom::now() - at < 4_000;
     view! {
-        <section class="burst" class:mine=mine>
+        <section class="burst" class:mine=mine class:joined=joined>
+            // Only seen where everyone is in one column.
+            {who.map(|who| view! {
+                <span class="speaker-face"><Avatar face=Face::from(&who) size=Size::Small/></span>
+                <header class=format!("speaker {}", tint(who.id))><b>{who.name.clone()}</b><time>{time::clock(at)}</time></header>
+            })}
             <div class="sheet">
-                <article class="msg" tabindex="-1"
+                <article class="msg" class:arriving=arriving tabindex="-1"
                     on:pointerdown=move |e| hold.begin(&e) on:pointermove=move |e| hold.moved(&e)
                     on:pointerup=move |_| hold.cancel() on:pointercancel=move |_| hold.cancel()
                     on:contextmenu=move |e| { e.prevent_default(); menu.set(Some(Spot::at(&e))) }>

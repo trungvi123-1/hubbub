@@ -7,13 +7,15 @@ use hubbub_protocol::{
     file::clock,
 };
 use leptos::{html, prelude::*, task::spawn_local};
+use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{HtmlMediaElement, MediaStream};
+use web_sys::{HtmlCanvasElement, HtmlMediaElement, MediaStream};
 
 use super::conversation::is_mine;
 use crate::{
     calls::{self, Device, Line, LineState, Slot, Talk},
     dom,
+    motion::{self, Change},
     route::Route,
     state::{Room, use_app},
     ui::{Avatar, Face, Glyph, Icon, IconButton, MenuItem, Popover, Size, Spot},
@@ -85,6 +87,26 @@ fn CallWindow(talk: Talk) -> impl IntoView {
     if let Ok(ticks) = set_interval_with_handle(move || now.set(dom::now()), std::time::Duration::from_secs(1)) {
         on_cleanup(move || ticks.clear());
     }
+    // A phone that falls asleep takes the microphone along.
+    let lock = StoredValue::new_local(None::<JsValue>);
+    Effect::new(move |_| {
+        if app.awake.get() {
+            spawn_local(async move {
+                let Some(new) = dom::keep_awake().await else { return };
+                // The one before, or this one if the call is over by now.
+                let old = lock.try_update_value(|lock| lock.replace(new.clone())).unwrap_or(Some(new));
+                if let Some(old) = old {
+                    dom::let_sleep(&old);
+                }
+            });
+        }
+    });
+    on_cleanup(move || {
+        if let Some(lock) = lock.try_update_value(Option::take).flatten() {
+            dom::let_sleep(&lock);
+        }
+    });
+
     let alone = move || talk.lines.with(Vec::is_empty);
     let status = move || match facts.with(|f| f.as_ref().map(|c| c.answered_at)) {
         None => t!("Connecting…").to_owned(),
@@ -103,10 +125,11 @@ fn CallWindow(talk: Talk) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
+    let resize = move |small| motion::blend(Change::Call, move || talk.small.set(small));
     let on_key = move |event: web_sys::KeyboardEvent| {
         if event.key() == "Escape" && !talk.small.get_untracked() {
             event.stop_propagation();
-            talk.small.set(true);
+            resize(true);
         }
     };
     let label = t!("Call with {name}", name = title);
@@ -114,14 +137,14 @@ fn CallWindow(talk: Talk) -> impl IntoView {
         <section class="call" class:small=talk.small class:pair=direct class:sharing=move || screens.with(|s| !s.is_empty())
             role="region" aria-label=label tabindex="-1" on:keydown=on_key>
             <header class="call-head">
-                <button type="button" class="call-title" on:click=move |_| talk.small.set(false)>
+                <button type="button" class="call-title" on:click=move |_| if talk.small.get_untracked() { resize(false) }>
                     <b>{title}</b><small role="status">{status}</small>
                 </button>
                 {direct.then(|| view! { <Compare talk/> })}
                 {move || if talk.small.get() {
-                    view! { <IconButton icon=Icon::Grow label=t!("Show the call") on_click=move |_| talk.small.set(false)/> }.into_any()
+                    view! { <IconButton icon=Icon::Grow label=t!("Show the call") on_click=move |_| resize(false)/> }.into_any()
                 } else {
-                    view! { <IconButton icon=Icon::Shrink label=t!("Go on chatting") on_click=move |_| talk.small.set(true)/> }.into_any()
+                    view! { <IconButton icon=Icon::Shrink label=t!("Go on chatting") on_click=move |_| resize(true)/> }.into_any()
                 }}
             </header>
             <div class="tiles" data-count=move || (talk.lines.with(Vec::len) + usize::from(show_me())).to_string()>
@@ -248,6 +271,22 @@ fn Picture(stream: MediaStream, #[prop(optional)] mirrored: bool) -> impl IntoVi
     view! { <video node_ref=node class:mirrored=mirrored autoplay playsinline prop:muted=true></video> }
 }
 
+/// What came through the server. The app has painted it itself.
+#[component]
+fn Painted(canvas: HtmlCanvasElement) -> impl IntoView {
+    let node = NodeRef::<html::Div>::new();
+    let canvas = StoredValue::new_local(canvas);
+    Effect::new(move |_| {
+        if let Some(place) = node.get() {
+            let canvas = canvas.get_value();
+            // Setting its size wipes it, or the last picture from before the camera was off would turn up again.
+            canvas.set_width(canvas.width());
+            let _ = place.append_child(&canvas);
+        }
+    });
+    view! { <div class="painted" node_ref=node></div> }
+}
+
 #[component]
 fn Sound(stream: MediaStream) -> impl IntoView {
     let node = NodeRef::<html::Audio>::new();
@@ -278,6 +317,7 @@ fn Tile(talk: Talk, line: Line) -> impl IntoView {
     let camera = Memo::new(move |_| seat.with(|s| s.as_ref().is_some_and(|s| s.on.camera)));
     let (incoming, heard) = (line.incoming.clone(), line.incoming.clone());
     let (loud, state) = (line.loud.clone(), line.state.clone());
+    let (around, detour) = (line.around.clone(), line.around.clone());
     view! {
         <article class="tile" class:loud=loud>
             {move || heard.get().map(|media| view! {
@@ -285,15 +325,21 @@ fn Tile(talk: Talk, line: Line) -> impl IntoView {
                 <Sound stream=media.get(Slot::ScreenSound)/>
             })}
             {move || {
-                let media = incoming.get().filter(|_| camera.get());
-                match media {
-                    Some(media) => view! { <Picture stream=media.get(Slot::Camera)/> }.into_any(),
-                    None => seat.get().map(|s| view! { <Avatar face=Face::from(&s.user) size=Size::Large/> }).into_any(),
+                let face = move || seat.get().map(|s| view! { <Avatar face=Face::from(&s.user) size=Size::Large/> });
+                match (around.get(), incoming.get()) {
+                    _ if !camera.get() => face().into_any(),
+                    (Some(around), _) => match around.canvas(Slot::Camera) {
+                        Some(canvas) => view! { <Painted canvas/> }.into_any(),
+                        None => face().into_any(),
+                    },
+                    (None, Some(media)) => view! { <Picture stream=media.get(Slot::Camera)/> }.into_any(),
+                    (None, None) => face().into_any(),
                 }
             }}
             <footer>
                 {move || seat.get().map(|s| view! { <Who seat=s/> })}
                 {move || match state.get() {
+                    _ if detour.with(Option::is_some) => None,
                     LineState::Open => None,
                     LineState::Connecting => Some(t!("Connecting…")),
                     LineState::Broken => Some(t!("Connection lost, trying again…")),
@@ -320,10 +366,13 @@ fn SharedScreen(talk: Talk, line: Line) -> impl IntoView {
             .map(|s| s.user.name)
             .unwrap_or_default()
     });
-    let incoming = line.incoming.clone();
+    let (incoming, around) = (line.incoming.clone(), line.around.clone());
     view! {
         <article class="tile screen">
-            {move || incoming.get().map(|media| view! { <Picture stream=media.get(Slot::Screen)/> })}
+            {move || match (around.get(), incoming.get()) {
+                (Some(around), _) => around.canvas(Slot::Screen).map(|canvas| view! { <Painted canvas/> }).into_any(),
+                (None, media) => media.map(|media| view! { <Picture stream=media.get(Slot::Screen)/> }).into_any(),
+            }}
             <footer><Glyph icon=Icon::Screen/><b>{name}</b></footer>
         </article>
     }

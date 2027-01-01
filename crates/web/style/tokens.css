@@ -113,6 +113,8 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  /* For large things, such as a whole page: sets off gently and lands softly */
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --dur-long: 420ms;
@@ -122,6 +124,11 @@
   --radius-small: 6px;
   --radius-pill: 999px;
   --shadow-float: 0 2px 6px -1px var(--color-shade), 0 14px 34px -8px var(--color-shade);
+
+  /* What a scroll bar takes from the page, and its colors on paper. The left column has its own. */
+  --bar-width: 0px;
+  --color-bar: color-mix(in oklab, var(--color-ink) 24%, transparent);
+  --color-bar-2: color-mix(in oklab, var(--color-ink) 46%, transparent);
 
   --strip: 4.25rem;
   --rail: 20rem;

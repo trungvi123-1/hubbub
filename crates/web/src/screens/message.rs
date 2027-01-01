@@ -27,7 +27,11 @@ use crate::{
     api::{self, Reply},
     dom,
     route::{Route, Side},
-    state::{Answer, App, Outgoing, Overlay, Parcel, Room, Run, Whisper, set_reaction, timeline::Row, use_app},
+    state::{
+        Answer, App, Outgoing, Overlay, Parcel, Room, Run, Whisper, set_reaction,
+        timeline::{self, Row, Timeline},
+        use_app,
+    },
     time,
     ui::{
         Avatar, BotMark, Closer, Confirm, Dialog, Face, Glyph, Hold, Icon, IconButton, MenuItem, Popover, Receipt,
@@ -65,7 +69,7 @@ fn MessageRow(place: Place, message: ArcRwSignal<Message>) -> impl IntoView {
     let room = place.room;
     let message: RwSignal<Message> = message.into();
     let (id, seq) = message.with_untracked(|m| (m.id, m.seq));
-    let mine = message.with_untracked(|m| is_mine(m, app.my_id()));
+    let (mine, age) = message.with_untracked(|m| (is_mine(m, app.my_id()), dom::now() - m.created_at));
 
     let hovered = RwSignal::new(false);
     let menu = RwSignal::new(None::<Spot>);
@@ -104,7 +108,7 @@ fn MessageRow(place: Place, message: ArcRwSignal<Message>) -> impl IntoView {
     };
 
     view! {
-        <article class="msg" class:deleted=move || message.with(|m| m.deleted) id=format!("m{seq}") data-seq=seq tabindex="-1"
+        <article class="msg" class:arriving=!mine && age < 4_000 class:deleted=move || message.with(|m| m.deleted) id=format!("m{seq}") data-seq=seq tabindex="-1"
             aria-label=label on:keydown=on_key
             on:pointerenter=move |e| if e.pointer_type() == "mouse" { hovered.set(true) }
             on:pointerleave=move |_| hovered.set(false)
@@ -678,6 +682,32 @@ fn remove(app: App, id: MessageId) {
 
 // ---- Rows that are not real messages yet ----
 
+/// Whether what is right above is mine as well, so that this one belongs to it.
+fn goes_on(app: App, room: Room, root: Option<MessageId>, id: hubbub_protocol::Uuid, at: i64) -> Memo<bool> {
+    Memo::new(move |_| {
+        let first = room.outbox.with(|o| o.iter().find(|m| m.thread_root == root).map(|m| m.client_id));
+        let first =
+            first.or_else(|| room.parcels.with(|p| p.iter().find(|p| p.thread_root == root).map(|p| p.id)));
+        if first.is_some_and(|first| first != id) {
+            return true;
+        }
+        let last = |line: &Timeline| line.rows.last().map(|row| row.message.clone());
+        let last = match root {
+            None => room.line.with(last),
+            Some(_) => room.thread.with(|t| t.as_ref().and_then(|t| last(&t.line))),
+        };
+        last.is_some_and(|last| last.with(|m| is_mine(m, app.my_id()) && timeline::goes_on(m, at)))
+    })
+}
+
+/// Only seen where everyone is in one column.
+#[component]
+fn MyName(room: Room, at: i64) -> impl IntoView {
+    let app = use_app();
+    let me = app.me.with_untracked(|m| m.as_ref().map(|m| UserBrief::from(&m.user)));
+    me.map(|me| view! { <Speaker room sender=Some(me) kind=MessageKind::Text at/> })
+}
+
 /// A message of mine whose files are still on their way up.
 #[component]
 pub fn ParcelRow(room: Room, parcel: Parcel) -> impl IntoView {
@@ -689,9 +719,11 @@ pub fn ParcelRow(room: Room, parcel: Parcel) -> impl IntoView {
         Memo::new(move |_| parcel.error())
     };
     let parcel_again = StoredValue::new(parcel.clone());
+    let joined = goes_on(app, room, parcel.thread_root, id, parcel.at);
     view! {
-        <section class="burst mine pending" class:failed=move || failed.with(Option::is_some)>
-            <div class="sheet"><article class="msg">
+        <section class="burst mine pending" class:joined=joined class:failed=move || failed.with(Option::is_some)>
+            <MyName room at=parcel.at/>
+            <div class="sheet"><article class="msg arriving">
                 <div class="said-line">
                     <div class="said">
                         {parcel.reply_to.map(|q| view! {
@@ -754,9 +786,11 @@ pub fn PendingRow(room: Room, message: Outgoing) -> impl IntoView {
     let failed = message.failed.clone();
     let body = message.body.clone();
     let is_failed = failed.is_some();
+    let joined = goes_on(app, room, message.thread_root, id, message.at);
     view! {
-        <section class="burst mine pending" class:failed=is_failed>
-            <div class="sheet"><article class="msg">
+        <section class="burst mine pending" class:joined=joined class:failed=is_failed>
+            <MyName room at=message.at/>
+            <div class="sheet"><article class="msg" class:arriving=!is_failed>
                 <div class="said-line">
                     <div class="said">
                         {message.reply_to.map(|q| view! {

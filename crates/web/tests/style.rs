@@ -16,6 +16,10 @@ fn every_class_belongs_to_one_sheet() {
     for sheet in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("style")).unwrap() {
         let path = sheet.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        // This one says how the things in all the others move.
+        if name == "motion.css" {
+            continue;
+        }
         for class in own_classes(&fs::read_to_string(&path).unwrap()) {
             let home = homes.entry(class.to_owned()).or_default();
             if !home.contains(&name) {

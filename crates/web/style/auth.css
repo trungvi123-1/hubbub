@@ -31,3 +31,5 @@
   .auth-mark { width: min(16rem, 60%); }
   .auth-form { justify-self: center; }
 }
+/* The way out of the browser inside another app */
+.auth > .nudge { grid-column: 1 / -1; width: min(100%, 25rem); justify-self: center; margin: 0; }

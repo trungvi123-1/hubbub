@@ -1,5 +1,5 @@
 //! Calls: who is in them, and passing on what their devices need to find each other. Sound and pictures go directly from
-//! device to device.
+//! device to device, or through [`crate::relay`] where that does not work.
 
 use std::collections::HashSet;
 
@@ -220,7 +220,12 @@ async fn join(
     if begins && row.is_direct() {
         push::ring(&app, &call);
     }
-    Ok(Json(JoinedCall { ice: ice_servers(&app, req.seat), relay_only: app.config.calls.relay_only, call }))
+    Ok(Json(JoinedCall {
+        ice: ice_servers(&app, req.seat),
+        relay_only: app.config.calls.relay_only,
+        through_server: app.config.calls.through_server,
+        call,
+    }))
 }
 
 /// Where devices can ask for a way to each other. The password for the relay is made for one seat and stops working by
@@ -338,6 +343,9 @@ async fn leave(
         settle(&mut tx, chat).await?;
     }
     tx.commit().await?;
+    if left.rows_affected() > 0 {
+        app.relay.put_out(id, req.seat);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -402,6 +410,19 @@ async fn end(conn: &mut PgConnection, row: &CallRow) -> ApiResult<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Whether this device of this person is in the call right now.
+pub async fn is_seated(app: &App, call: CallId, seat: SeatId, user: UserId) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "select exists (select 1 from call_seats s join calls c on c.id = s.call_id
+         where s.id = $1 and s.call_id = $2 and s.user_id = $3 and c.ended_at is null)",
+    )
+    .bind(seat)
+    .bind(call)
+    .bind(user)
+    .fetch_one(&app.db)
+    .await
 }
 
 /// A device in a call says that it is still there.

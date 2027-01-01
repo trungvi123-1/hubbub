@@ -1,17 +1,16 @@
 /* ---- The side panel ---- */
 /* A shade darker than the middle, and so is everything on it */
 .side { --color-paper: var(--sheet-2); --color-paper-2: var(--sheet-3); --color-paper-3: var(--sheet-4); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--color-paper); }
-.side .lines { padding: var(--space-md) var(--space-sm); }
+.side .lines { padding: var(--space-md) calc(var(--space-sm) - var(--bar-width)); }
 .side .composer { padding-inline: var(--space-sm); }
-.side .sheet { max-width: 100%; }
+.side .burst:not(.has-card) > .sheet { max-width: 100%; }
 .side-note { min-height: 1lh; padding-inline: var(--space-md); font-size: var(--text-xs); color: var(--color-muted); }
 .thread-count { display: flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-md); font-size: var(--text-sm); color: var(--color-muted); }
 .thread-count .icon { color: var(--color-accent); }
 
 .answer { grid-template-columns: minmax(0, 1fr); }
 .answer > * { grid-column: 1; }
-.answer > .sheet { background: none; padding: 0; }
-.answer .msg { padding-inline: var(--space-2xs); }
+.answer .msg { --bubble: transparent; padding-inline: var(--space-2xs); }
 .answer > .under { grid-column: 1; padding-inline: var(--space-2xs); }
 
 .info-top { display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-lg) var(--space-md) var(--space-md); text-align: center; }

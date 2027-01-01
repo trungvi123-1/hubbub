@@ -105,7 +105,7 @@ impl Server {
             google: None,
             s3: None,
             max_file: limits::FILE_MAX_BYTES,
-            calls: CallsConfig::default(),
+            calls: CallsConfig { through_server: true, ..CallsConfig::default() },
             allow_private_network: true,
             anthropic_base_url: None,
             push_after: PUSH_AFTER,

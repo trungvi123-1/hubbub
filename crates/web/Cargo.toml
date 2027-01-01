@@ -31,8 +31,8 @@ hubbub-script-runner = { path = "../script-runner" }
 [dependencies.web-sys]
 version = "0.3"
 features = [
-  "AddEventListenerOptions", "AnalyserNode", "AudioContext", "AudioDestinationNode", "AudioNode", "AudioParam",
-  "AudioScheduledSourceNode", "BaseAudioContext", "Blob", "BlobEvent", "BlobPropertyBag",
+  "AddEventListenerOptions", "AnalyserNode", "AudioContext", "AudioContextOptions", "AudioDestinationNode", "AudioNode", "AudioParam",
+  "AudioScheduledSourceNode", "BaseAudioContext", "BinaryType", "Blob", "BlobEvent", "BlobPropertyBag",
   "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent", "CloseEvent", "CssStyleDeclaration", "DataTransfer", "DataTransferItem", "DataTransferItemList",
   "DisplayMediaStreamConstraints", "Document", "DomRect", "DomRectReadOnly", "DomStringMap", "DragEvent", "Element",
   "Event", "EventTarget", "File", "FileList", "FilePropertyBag", "FileReader", "FocusEvent", "GainNode", "Headers",
@@ -42,12 +42,12 @@ features = [
   "MediaDevices", "MediaQueryList", "MediaRecorder", "MediaRecorderOptions", "MediaStream",
   "MediaStreamAudioSourceNode", "MediaStreamConstraints", "MediaStreamTrack", "MessageEvent", "MouseEvent",
   "MouseEventInit", "Navigator", "Node", "NodeList", "Notification", "NotificationOptions", "NotificationPermission",
-  "OscillatorNode", "OscillatorType", "PointerEvent", "ProgressEvent", "PushManager", "PushSubscription",
+  "OscillatorNode", "OscillatorType", "Performance", "PointerEvent", "ProgressEvent", "PushManager", "PushSubscription",
   "PushSubscriptionOptionsInit", "RecordingState", "Request", "RequestCredentials", "RequestInit", "ResizeObserver",
   "ResizeObserverEntry", "Response", "RtcConfiguration", "RtcDataChannel", "RtcDataChannelInit", "RtcIceCandidate",
   "RtcIceCandidateInit", "RtcOfferOptions", "RtcPeerConnection", "RtcPeerConnectionIceEvent", "RtcPeerConnectionState", "RtcRtpParameters", "RtcRtpReceiver",
   "RtcRtpSender", "RtcRtpTransceiver", "RtcRtpTransceiverDirection", "RtcRtpTransceiverInit", "RtcSdpType",
   "RtcSessionDescription", "RtcSessionDescriptionInit", "ScrollBehavior", "ScrollIntoViewOptions",
   "ScrollLogicalPosition", "ScrollToOptions", "Selection", "ServiceWorkerContainer", "ServiceWorkerRegistration",
-  "Storage", "StorageEvent", "SubmitEvent", "Url", "VisibilityState", "WebSocket", "Window", "XmlHttpRequest", "XmlHttpRequestUpload",
+  "Storage", "StorageEvent", "SubmitEvent", "Url", "VisibilityState", "WebSocket", "WheelEvent", "Window", "XmlHttpRequest", "XmlHttpRequestUpload",
 ]

@@ -6,7 +6,7 @@ use web_sys::{Element, HtmlElement, KeyboardEvent, MouseEvent, PointerEvent};
 
 use super::{Glyph, Icon};
 use crate::{
-    dom,
+    dom, motion,
     route::{Route, Tab},
     state::{Toast, ToastAction, use_app},
 };
@@ -108,7 +108,7 @@ pub fn Popover(
     let label = StoredValue::new(label);
     move || {
         open.get().map(|spot| {
-            let node = NodeRef::<html::Div>::new();
+            let (node, veil) = (NodeRef::<html::Div>::new(), NodeRef::<html::Div>::new());
             let before = StoredValue::new_local(document().active_element());
             provide_context(Closer(open));
             Effect::new(move |_| {
@@ -157,7 +157,9 @@ pub fn Popover(
             };
             view! {
                 <Portal>
-                    <div class="veil" on:pointerdown=move |_| open.set(None)
+                    {motion::leaves(node, if is_sheet() { "translateY(100%)" } else { "scale(0.97)" })}
+                    {motion::leaves(veil, "none")}
+                    <div class="veil" node_ref=veil on:pointerdown=move |_| open.set(None)
                         on:contextmenu=move |e| { e.prevent_default(); open.set(None) }></div>
                     <div class="pop" class:panel=panel node_ref=node tabindex="-1" on:keydown=on_key
                         on:pointerdown:capture=move |_| pressed.set_value(true) on:click:capture=on_click
@@ -170,9 +172,14 @@ pub fn Popover(
     }
 }
 
+/// On phones, what floats comes up from the bottom edge.
+fn is_sheet() -> bool {
+    dom::matches("(max-width: 40rem)")
+}
+
 /// Puts the menu next to its spot, flipped or pushed inside when it would leave the screen.
 fn place(element: &HtmlElement, spot: Spot) {
-    if dom::matches("(max-width: 40rem)") {
+    if is_sheet() {
         return;
     }
     const GAP: f64 = 6.0;
@@ -180,13 +187,15 @@ fn place(element: &HtmlElement, spot: Spot) {
     let (screen_w, screen_h) = (size(window().inner_width()), size(window().inner_height()));
     let (w, h) = (f64::from(element.offset_width()), f64::from(element.offset_height()));
 
-    let mut x = spot.x;
-    if x + w > screen_w - GAP {
-        x = spot.x + spot.width - w;
-    }
+    let leans = spot.x + w > screen_w - GAP;
+    let x = if leans { spot.x + spot.width - w } else { spot.x };
     let below = spot.y + spot.height + GAP;
-    let y = if below + h > screen_h - GAP && spot.y - GAP - h > GAP { spot.y - GAP - h } else { below };
+    let above = below + h > screen_h - GAP && spot.y - GAP - h > GAP;
+    let y = if above { spot.y - GAP - h } else { below };
     let style = web_sys::HtmlElement::style(element);
+    // It grows out of the button that opened it.
+    let corner = format!("{} {}", if leans { "right" } else { "left" }, if above { "bottom" } else { "top" });
+    let _ = style.set_property("transform-origin", &corner);
     let _ = style.set_property("left", &format!("{}px", x.clamp(GAP, (screen_w - w - GAP).max(GAP))));
     let _ = style.set_property("top", &format!("{}px", y.clamp(GAP, (screen_h - h - GAP).max(GAP))));
 }
@@ -255,6 +264,8 @@ pub fn Dialog(
             let _ = dialog.show_modal();
         }
     });
+    motion::leaves(node, if is_sheet() { "translateY(100%)" } else { "scale(0.98)" });
+    on_cleanup(motion::fade_backdrop);
     let backdrop = move |event: MouseEvent| {
         let inside = event.target().zip(node.get_untracked()).is_none_or(|(target, dialog)| {
             target.dyn_ref::<Element>().is_none_or(|t| *t != *dialog.unchecked_ref::<Element>())
@@ -333,7 +344,7 @@ pub fn Toasts() -> impl IntoView {
                     });
                     let chosen = toast.clone();
                     view! {
-                        <div class="toast" class:bad=toast.bad>
+                        <div class="toast" class:bad=toast.bad id=format!("toast-{id}")>
                             <Show when=move || toast.bad><Glyph icon=Icon::Warn/></Show>
                             <span>{toast.text.clone()}</span>
                             {action.map(|label| {

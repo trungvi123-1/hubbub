@@ -1,0 +1,82 @@
+/* ---- Movement ---- */
+/* Only places and transparency move, which the browser can do without working out the page again. See motion.rs. */
+@keyframes appear { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes grow { from { opacity: 0; transform: scale(0.94); } }
+@keyframes come-up { from { transform: translateY(100%); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+
+/* Under the pointer, and under the finger */
+.room, .channel, .menu-item, .person, .segments button, .tabs button, .settings-nav a, .activity a, .reaction, .color, .choice, .kit, .rail-search, .me, .space-name, .hit, .pinned-bar, .waiting-line, .days button, .languages button, .speed, .msg { transition: background-color var(--dur-micro) linear, color var(--dur-micro) linear; }
+.btn, .icon-btn, .call-key, .reaction, .emoji button, .quick-emoji button { transition: background-color var(--dur-micro) linear, color var(--dur-micro) linear, transform var(--dur-short) var(--ease-out); }
+:is(.btn, .icon-btn, .call-key, .reaction, .emoji button, .quick-emoji button):active:not(:disabled) { transform: scale(0.94); transition-duration: 60ms; }
+.stamp > :is(time, .receipt) { transition: opacity var(--dur-micro) linear; }
+
+/* What is chosen wears a mark, and the mark glides over from the last choice */
+.segments, .tabs, .rooms { position: relative; isolation: isolate; }
+:is(.segments, .tabs) button, .room { position: relative; }
+.segments button[aria-checked="true"]::before, .tabs button[aria-selected="true"]::before, .room[aria-current]::before, .channel[aria-current]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--mark); transform-origin: 0 0; }
+
+/* Things that come */
+.pop { animation: grow var(--dur-short) var(--ease-out); }
+.dialog[open] { animation: arrive 280ms var(--ease-out); }
+.dialog::backdrop { animation: appear var(--dur-short) linear; }
+.shade { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--color-veil); pointer-events: none; }
+.tools, .hints, .to-latest { animation: rise var(--dur-micro) var(--ease-out); }
+.badge { animation: grow var(--dur-short) var(--ease-out); }
+.msg.arriving { animation: arrive 280ms var(--ease-out); transform-origin: 0 100%; }
+.burst.mine .msg.arriving { transform-origin: 100% 100%; }
+.under, .translation, .call-strip, .pinned-bar, .nudge { animation: appear var(--dur-short) linear; }
+.lines.late:not(:has(> .skeleton)) { animation: appear 160ms linear; }
+.photo figure img { animation: appear var(--dur-short) linear; }
+.call { animation: appear var(--dur-short) linear; }
+.call .tile { animation: grow 320ms var(--ease-out); }
+.call .tile.waiting { animation: none; }
+@media (max-width: 40rem) {
+  .pop, .dialog[open] { animation: come-up 320ms var(--ease-glide); }
+  .veil { animation: appear var(--dur-short) linear; }
+}
+
+/* ---- From one page to the next ---- */
+/* What changes blends over. What stays the same is left out, so it can be used all along. For the rest, see
+   `never_in_the_way` in motion.rs. */
+:root:is([data-change="page"], [data-change="panel"], [data-change="call"]) { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 260ms; animation-timing-function: var(--ease-out); }
+.toasts { view-transition-name: toasts; }
+.ringing { view-transition-name: ringing; }
+.call { view-transition-name: call; }
+:root:is([data-change="page"], [data-change="panel"]) .stage { view-transition-name: stage; }
+:root:is([data-change="page"], [data-change="panel"]) .side { view-transition-name: side; }
+:root[data-change="page"]::view-transition-group(*), :root[data-change="page"]::view-transition-old(*), :root[data-change="page"]::view-transition-new(*) { animation-duration: 180ms; }
+
+/* The new page fades in on top of the old one, so nothing shines through in between */
+::view-transition-old(stage) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(stage) { animation: appear 180ms linear; mix-blend-mode: normal; }
+::view-transition-old(side) { mix-blend-mode: normal; }
+::view-transition-new(side) { animation: appear 180ms linear; mix-blend-mode: normal; }
+/* The panel slides in from the edge, and the chat makes room for it at the same pace. What moved over in the chat is not
+   seen twice for long. */
+:root[data-change="panel"]::view-transition-new(stage) { animation-duration: 110ms; }
+:root[data-change="panel"]::view-transition-group(stage) { animation-duration: 280ms; animation-timing-function: var(--ease-glide); }
+::view-transition-group(stage) { background: var(--color-paper); }
+::view-transition-old(stage), ::view-transition-new(stage) { width: auto; height: 100%; object-fit: none; object-position: 0 0; }
+::view-transition-image-pair(stage) { overflow: clip; }
+::view-transition-new(side):only-child { animation: from-edge 280ms var(--ease-glide); }
+::view-transition-old(side):only-child { animation: to-edge 280ms var(--ease-glide) both; }
+@keyframes from-edge { from { transform: translateX(100%); } }
+@keyframes to-edge { to { transform: translateX(100%); } }
+
+/* Phones: one step further in comes from the right, and goes back there */
+:root:is([data-change="deeper"], [data-change="back"])::view-transition-old(root), :root:is([data-change="deeper"], [data-change="back"])::view-transition-new(root) { mix-blend-mode: normal; animation-duration: 340ms; animation-timing-function: var(--ease-glide); animation-fill-mode: both; }
+:root[data-change="deeper"]::view-transition-new(root) { animation-name: from-edge; }
+:root[data-change="deeper"]::view-transition-old(root) { animation-name: make-room; }
+:root[data-change="back"]::view-transition-old(root) { z-index: 1; animation-name: to-edge; }
+:root[data-change="back"]::view-transition-new(root) { animation-name: take-room; }
+@keyframes make-room { to { transform: translateX(-28%); filter: brightness(0.7); } }
+@keyframes take-room { from { transform: translateX(-28%); filter: brightness(0.7); } }
+
+/* A call shrinks into the corner and grows out of it */
+::view-transition-group(call) { animation-duration: 360ms; animation-timing-function: var(--ease-glide); }
+::view-transition-image-pair(call) { overflow: clip; border-radius: var(--radius-sheet); }
+::view-transition-old(call), ::view-transition-new(call) { height: 100%; object-fit: cover; }

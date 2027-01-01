@@ -5,13 +5,14 @@ use leptos::{html, prelude::*};
 
 use super::{
     composer::{Composer, Place},
+    conversation::growing,
     info::Info,
     message::{LiveAnswer, ParcelRow, PendingRow, RunText, Sheet, WhisperRow},
     shell::close_side,
     widget::SketchRow,
 };
 use crate::{
-    dom,
+    dom, motion,
     route::{Route, Side, Tab},
     state::{
         Answer, Ask, Room, Run,
@@ -85,9 +86,17 @@ fn ThreadView(room: Room, root: MessageId) -> impl IntoView {
             t.iter().find(|t| t.thread_root == Some(root)).map(|t| t!("{name} is typing…", name = t.user.name))
         })
     };
+    let (scroller, lines) = (NodeRef::<html::Div>::new(), NodeRef::<html::Div>::new());
+    let opened = dom::now();
+    Effect::new(move |_| {
+        if let Some(lines) = lines.get() {
+            let at_end = move || motion::element(scroller).is_some_and(|frame| frame.scroll_top() > -48);
+            motion::climb(&lines, move || dom::now() - opened > 700 && at_end());
+        }
+    });
     view! {
-        <div class="scroller">
-            <div class="lines" role="log" aria-label=t!("Replies")>
+        <div class="scroller" node_ref=scroller>
+            <div class="lines" role="log" aria-label=t!("Replies") node_ref=lines>
                 {move || match top.get() {
                     None => view! { <Skeleton rows=4/> }.into_any(),
                     Some(message) => {
@@ -105,9 +114,9 @@ fn ThreadView(room: Room, root: MessageId) -> impl IntoView {
                         }.into_any()
                     }
                 }}
-                <For each=move || items.get() key=|i| (i.key(), i.size()) let:item>
+                <For each=move || items.get() key=Item::key let:item>
                     {match item {
-                        Item::Sheet(rows) => view! { <Sheet place rows/> }.into_any(),
+                        Item::Sheet(rows) => view! { <Sheet place rows=growing(items, rows)/> }.into_any(),
                         _ => ().into_any(),
                     }}
                 </For>

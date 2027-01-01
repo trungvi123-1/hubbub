@@ -11,6 +11,7 @@ mod api;
 mod calls;
 mod dom;
 mod kits;
+mod motion;
 mod outside;
 mod prefs;
 mod recorder;

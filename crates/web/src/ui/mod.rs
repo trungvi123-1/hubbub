@@ -7,7 +7,7 @@ pub mod person;
 pub mod rich;
 
 use hubbub_protocol::ChatId;
-use leptos::{prelude::*, task::spawn_local};
+use leptos::{html, prelude::*, task::spawn_local};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Notification, NotificationPermission};
 
@@ -17,7 +17,11 @@ pub use self::{
     icon::{Buzz, Glyph, GoogleMark, Icon, Receipt, Wordmark},
     rich::Rich,
 };
-use crate::{outside, prefs, route::Route, state::App};
+use crate::{
+    dom, motion, outside, prefs,
+    route::Route,
+    state::{App, use_app},
+};
 
 /// A button with only an icon. It always has a name, for screen readers and on hover.
 #[component]
@@ -61,8 +65,10 @@ pub fn Segments(
     #[prop(into)] chosen: Signal<String>,
     on_pick: impl Fn(String) + Clone + 'static,
 ) -> impl IntoView {
+    let list = NodeRef::<html::Div>::new();
+    motion::follow(list, "[aria-checked=true]", move || chosen.track());
     view! {
-        <div class="segments" role="radiogroup" aria-label=label>
+        <div class="segments" role="radiogroup" aria-label=label node_ref=list>
             {options
                 .into_iter()
                 .map(|(value, text)| {
@@ -100,6 +106,39 @@ pub fn Choice(
             <Glyph icon/>
             <span><b>{name}</b><small>{about}</small></span>
         </button>
+    }
+}
+
+/// Links in the chats of other apps open in a browser inside those apps, which can do less. This leads to a real one.
+#[component]
+pub fn WayOut() -> impl IntoView {
+    let (app, host) = (use_app(), RwSignal::new(outside::host_app()));
+    let leave = move |_| {
+        spawn_local(async move {
+            let address = window().location().href().unwrap_or_default();
+            let copied = dom::copy(&address).await;
+            dom::sleep(1_500).await;
+            // Not every app lets go. Then people have to get there by themselves.
+            if !document().hidden() {
+                app.say(if copied {
+                    t!("The address is copied. Paste it into Chrome or Safari.").to_owned()
+                } else {
+                    t!("Open {address} in Chrome or Safari.", address)
+                });
+            }
+        });
+        outside::leave_host();
+    };
+    move || {
+        host.get().map(|app| {
+            view! {
+                <aside class="nudge way-out">
+                    <p>{t!("You opened Hubbub inside {app}. Calls, notifications and signing in with Google only work in a real browser.", app)}</p>
+                    <IconButton icon=Icon::Close label=t!("Close") on_click=move |_| host.set(None)/>
+                    <button type="button" class="btn small" on:click=leave>{t!("Open in the browser")}</button>
+                </aside>
+            }
+        })
     }
 }
 

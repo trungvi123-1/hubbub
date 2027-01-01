@@ -9,7 +9,7 @@ use hubbub_protocol::{
     file::FileKind,
     lang::{self, Lang},
     limits,
-    user::{ChangePassword, Me, MyLogins, SessionInfo, UpdateProfile, User},
+    user::{ChangePassword, Me, MyLogins, SessionInfo, UpdateProfile, User, UserBrief},
 };
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::JsCast;
@@ -17,15 +17,15 @@ use web_sys::HtmlInputElement;
 
 use super::auth::google_page;
 use crate::{
-    api,
+    api, dom, motion,
     outside::{self, Deaf},
-    prefs,
+    prefs::{self, Look},
     route::{Route, Tab},
     state::{App, FromGoogle, use_app},
     time,
     ui::{
-        self, Avatar, Confirm, Dialog, Face, Glyph, GoogleMark, Icon, IconButton, Segments, Size, Skeleton,
-        Switch, Wordmark,
+        self, Avatar, Confirm, Dialog, Face, Glyph, GoogleMark, Icon, IconButton, Receipt, Segments, Size,
+        Skeleton, Switch, Wordmark, tint,
     },
     upload,
 };
@@ -490,27 +490,81 @@ fn group(n: i64) -> String {
 fn LookTab() -> impl IntoView {
     let app = use_app();
     let look = app.look;
+    let change =
+        move |change: Box<dyn FnOnce(&mut Look)>| motion::blend(motion::Change::Look, move || look.update(change));
     view! {
+        <LookSample/>
         <h2>{t!("Color")}</h2>
         <div class="colors" role="radiogroup" aria-label=t!("Color")>
             {prefs::colors().into_iter().map(|(id, name)| view! {
                 <button type="button" role="radio" class="color" data-color=id
                     aria-checked=move || look.with(|l| l.color == id).to_string()
-                    on:click=move |_| look.update(|l| l.color = id.to_owned())>
+                    on:click=move |_| change(Box::new(move |l| l.color = id.to_owned()))>
                     <span aria-hidden="true"></span>{name}
                 </button>
             }).collect_view()}
         </div>
         <h2>{t!("Light and dark")}</h2>
         <Segments label=t!("Light and dark") options=prefs::modes().to_vec() chosen=Signal::derive(move || look.with(|l| l.mode.clone()))
-            on_pick=move |v| look.update(|l| l.mode = v)/>
+            on_pick=move |v| change(Box::new(move |l| l.mode = v))/>
         <h2>{t!("Messages")}</h2>
         <Segments label=t!("Messages") options=prefs::layouts().to_vec() chosen=Signal::derive(move || look.with(|l| l.layout.clone()))
-            on_pick=move |v| look.update(|l| l.layout = v)/>
+            on_pick=move |v| change(Box::new(move |l| l.layout = v))/>
         <p class="quiet">{t!("Bubbles put you on the right and everyone else on the left. Rows keep everyone in one column, which reads faster in busy groups.")}</p>
         <h2>{t!("Background")}</h2>
         <Segments label=t!("Background") options=prefs::backdrops().to_vec() chosen=Signal::derive(move || look.with(|l| l.backdrop.clone()))
-            on_pick=move |v| look.update(|l| l.backdrop = v)/>
+            on_pick=move |v| change(Box::new(move |l| l.backdrop = v))/>
+    }
+}
+
+/// A few words between two people, to see at once what a choice does.
+#[component]
+fn LookSample() -> impl IntoView {
+    let app = use_app();
+    let me = app.me.with_untracked(|m| m.as_ref().map(|m| UserBrief::from(&m.user)));
+    let me = me.unwrap_or_else(|| UserBrief {
+        id: Uuid::nil(),
+        username: String::new(),
+        name: t!("You").into(),
+        avatar: None,
+        bot: false,
+    });
+    let friend = UserBrief {
+        id: Uuid::from_u128(3),
+        username: "linh".into(),
+        name: "Linh".into(),
+        avatar: None,
+        bot: false,
+    };
+    let now = dom::now();
+    let burst = move |who: UserBrief, mine: bool, at: i64, texts: [&'static str; 2]| {
+        view! {
+            <section class="burst" class:mine=mine>
+                <span class="speaker-face"><Avatar face=Face::from(&who) size=Size::Small/></span>
+                <header class=format!("speaker {}", tint(who.id))><b>{who.name.clone()}</b><time>{time::clock(at)}</time></header>
+                <div class="sheet">
+                    {texts.into_iter().map(|text| view! {
+                        <div class="msg">
+                            <div class="said-line">
+                                <div class="said"><p>{text}</p></div>
+                                <span class="stamp">
+                                    <time>{time::clock(at)}</time>
+                                    {mine.then(|| view! { <Receipt read=Signal::stored(true)/> })}
+                                </span>
+                            </div>
+                        </div>
+                    }).collect_view()}
+                </div>
+            </section>
+        }
+    };
+    view! {
+        <div class="look-sample" aria-hidden="true">
+            <div class="stream"><div class="lines">
+                {burst(friend, false, now - 120_000, [t!("Are we still on for Saturday?"), t!("I can bring the tent")])}
+                {burst(me, true, now, [t!("Yes! At nine, by the station"), t!("I’ll take care of breakfast")])}
+            </div></div>
+        </div>
     }
 }
 

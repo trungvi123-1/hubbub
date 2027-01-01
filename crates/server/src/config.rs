@@ -63,8 +63,10 @@ pub struct CallsConfig {
     pub turn: Vec<String>,
     /// Shared with the relays, to make passwords for them.
     pub turn_secret: String,
-    /// Send everything through the relays, so that nobody learns the address of anybody else.
+    /// Never connect devices directly, so that nobody learns the address of anybody else.
     pub relay_only: bool,
+    /// Devices that find no other way send their sound and pictures through this server.
+    pub through_server: bool,
 }
 
 /// Who we are for Google. It gives this out under "Clients" in its console.
@@ -200,12 +202,13 @@ impl CallsConfig {
             turn: list("HUBBUB_TURN", ""),
             turn_secret: var("HUBBUB_TURN_SECRET").unwrap_or_default(),
             relay_only: flag("HUBBUB_CALLS_RELAY_ONLY", false)?,
+            through_server: flag("HUBBUB_CALLS_THROUGH_SERVER", true)?,
         };
         if !calls.turn.is_empty() && calls.turn_secret.is_empty() {
             bail!("HUBBUB_TURN is set, so HUBBUB_TURN_SECRET is needed too");
         }
-        if calls.relay_only && calls.turn.is_empty() {
-            bail!("HUBBUB_CALLS_RELAY_ONLY needs a relay in HUBBUB_TURN");
+        if calls.relay_only && calls.turn.is_empty() && !calls.through_server {
+            bail!("HUBBUB_CALLS_RELAY_ONLY needs a relay in HUBBUB_TURN, or HUBBUB_CALLS_THROUGH_SERVER");
         }
         Ok(calls)
     }

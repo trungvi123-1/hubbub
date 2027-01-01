@@ -211,11 +211,13 @@ pub fn GoogleMark() -> impl IntoView {
 /// One tick: sent. Two ticks: someone has seen it.
 #[component]
 pub fn Receipt(#[prop(into)] read: Signal<bool>) -> impl IntoView {
+    // The second one only moves in when somebody sees it right now, not for everything that was seen long ago.
+    let long_ago = read.get_untracked();
     view! {
         <svg class="receipt" class:read=read viewBox="0 0 18 12" role="img"
             aria-label=move || if read.get() { t!("Seen") } else { t!("Sent") }>
             <path d="M1.8 6.7 5 9.8 11 3"/>
-            <Show when=move || read.get()><path class="second" d="M9.4 9.2 10 9.8 16 3"/></Show>
+            <Show when=move || read.get()><path class="second" class:fresh=!long_ago d="M9.4 9.2 10 9.8 16 3"/></Show>
         </svg>
     }
 }

@@ -1,6 +1,10 @@
 //! The address of every screen. Opening it again leads back to the same place.
 
+use std::cmp::Ordering;
+
 use hubbub_protocol::{ChatId, MessageId, Uuid};
+
+use crate::motion::Change;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -103,6 +107,34 @@ impl Route {
         }
     }
 
+    /// How far in it is, on a phone that shows one thing at a time.
+    fn depth(&self) -> u8 {
+        match self {
+            Self::Home | Self::Space(_) => 0,
+            Self::Chat { side: Some(_), .. } | Self::Settings(Some(_)) | Self::Workshop(_) | Self::Bot(_) => 2,
+            _ => 1,
+        }
+    }
+
+    /// How the page moves on the way to another one. `narrow`: one thing at a time.
+    pub fn change_to(&self, next: &Self, narrow: bool) -> Option<Change> {
+        let chat = |route: &Self| if let Self::Chat { id, side, .. } = route { Some((*id, *side)) } else { None };
+        let (from, to) = (chat(self), chat(next));
+        // Another message in the same chat: that is a matter of scrolling.
+        if self == next || (from.is_some() && from == to) {
+            return None;
+        }
+        Some(match (narrow, from, to) {
+            (true, ..) => match next.depth().cmp(&self.depth()) {
+                Ordering::Greater => Change::Deeper,
+                Ordering::Less => Change::Back,
+                Ordering::Equal => Change::Page,
+            },
+            (false, Some((a, from)), Some((b, to))) if a == b && from.is_some() != to.is_some() => Change::Panel,
+            _ => Change::Page,
+        })
+    }
+
     pub fn parse(path: &str, query: &str) -> Self {
         let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
         let at = query.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("message=")?.parse().ok());
@@ -195,6 +227,27 @@ mod tests {
             let (path, query) = href.split_once('?').unwrap_or((&href, ""));
             assert_eq!(Route::parse(path, query), route, "{href}");
         }
+    }
+
+    #[test]
+    fn pages_move_the_way_they_lead() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let info = Route::side(a, Side::Info);
+        for (from, to, narrow, wide) in [
+            (Route::Home, Route::chat(a), Change::Deeper, Change::Page),
+            (Route::chat(a), Route::Space(b), Change::Back, Change::Page),
+            (Route::chat(a), Route::chat(b), Change::Page, Change::Page),
+            (Route::chat(a), info.clone(), Change::Deeper, Change::Panel),
+            (info.clone(), Route::chat(a), Change::Back, Change::Panel),
+            (info.clone(), Route::side(a, Side::Ask), Change::Page, Change::Page),
+            (info.clone(), Route::chat(b), Change::Back, Change::Page),
+            (Route::Settings(None), Route::Settings(Some(Tab::Look)), Change::Deeper, Change::Page),
+        ] {
+            assert_eq!(from.change_to(&to, true), Some(narrow), "{from:?} to {to:?} on a phone");
+            assert_eq!(from.change_to(&to, false), Some(wide), "{from:?} to {to:?}");
+        }
+        assert_eq!(Route::chat(a).change_to(&Route::message(a, 9), false), None);
+        assert_eq!(Route::Home.change_to(&Route::Home, true), None);
     }
 
     #[test]
